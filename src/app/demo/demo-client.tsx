@@ -29,6 +29,7 @@ type Message = {
 };
 
 type QueueView = "overview" | "issues" | "pulls";
+type Workflow = "triage" | "review" | "release";
 
 const suggestions = [
   "Ringkas issue yang terbuka",
@@ -68,6 +69,7 @@ const queueItems = {
 export default function DemoClient() {
   const [input, setInput] = useState("");
   const [queueView, setQueueView] = useState<QueueView>("overview");
+  const [activeWorkflow, setActiveWorkflow] = useState<Workflow | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
@@ -238,6 +240,8 @@ export default function DemoClient() {
               <InsightCard icon={Search} eyebrow="Next action" title="Triage issue #39" detail="The latest bug report has enough context for a maintainer response." />
             </section>
 
+            <WorkflowDemo activeWorkflow={activeWorkflow} onStart={setActiveWorkflow} />
+
             <footer className="flex flex-col gap-2 border-t border-border pt-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <span>Demo Mode is a product tour and does not show live repository state.</span>
               <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-3.5" /> No credentials used</span>
@@ -247,6 +251,16 @@ export default function DemoClient() {
       </div>
     </main>
   );
+}
+
+function WorkflowDemo({ activeWorkflow, onStart }: { activeWorkflow: Workflow | null; onStart: (workflow: Workflow) => void }) {
+  const workflows: Array<{ id: Workflow; label: string; detail: string; steps: string[] }> = [
+    { id: "triage", label: "Triage issue", detail: "Kelompokkan laporan dan tentukan next action.", steps: ["Membaca issue terbuka", "Mengelompokkan label dan usia", "Menyusun rekomendasi maintainer"] },
+    { id: "review", label: "Review PR queue", detail: "Temukan PR stale dan perubahan berisiko.", steps: ["Membaca pull request terbuka", "Menandai draft dan area sensitif", "Menyusun prioritas review"] },
+    { id: "release", label: "Check release readiness", detail: "Periksa CI, changelog, dan blocker.", steps: ["Memeriksa status CI", "Membaca changelog dan versi", "Menyusun release recommendation"] },
+  ];
+  const selected = workflows.find((workflow) => workflow.id === activeWorkflow);
+  return <section className="rounded-xl border border-border bg-card shadow-sm"><div className="border-b border-border p-5 sm:p-6"><div className="flex items-start justify-between gap-4"><div><div className="mb-2 inline-flex items-center gap-2 text-xs font-medium text-muted-foreground"><Activity className="size-3.5" /> Agent workflow preview</div><h3 className="font-semibold">See how a maintainer task moves forward</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">Pilih satu workflow untuk melihat urutan kerja Agent Mode. Semua langkah memakai fixture lokal.</p></div><span className="hidden rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">Read-only</span></div></div><div className="grid gap-3 p-5 sm:grid-cols-3 sm:p-6">{workflows.map((workflow) => <button key={workflow.id} type="button" onClick={() => onStart(workflow.id)} className={cn("rounded-lg border p-4 text-left transition-colors", activeWorkflow === workflow.id ? "border-foreground bg-muted" : "border-border hover:bg-muted/60")}><span className="text-sm font-medium">{workflow.label}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{workflow.detail}</span><span className="mt-4 inline-flex items-center gap-1 text-xs font-medium">{activeWorkflow === workflow.id ? "Running preview" : "Try workflow"}<ArrowUpRight className="size-3.5" /></span></button>)}</div>{selected && <div className="border-t border-border bg-muted/40 px-5 py-5 sm:px-6"><div className="mb-4 flex items-center justify-between"><p className="text-xs font-medium">{selected.label} · activity timeline</p><span className="text-[11px] text-muted-foreground">fixture run</span></div><div className="grid gap-3 sm:grid-cols-3">{selected.steps.map((step, index) => <div key={step} className="flex gap-3"><div className="flex flex-col items-center"><span className="grid size-6 place-items-center rounded-full bg-foreground text-[10px] font-semibold text-background">{index + 1}</span>{index < selected.steps.length - 1 && <span className="mt-1 h-full w-px bg-border sm:hidden" />}</div><div className="pb-2"><p className="text-xs font-medium">{step}</p><p className="mt-1 text-[11px] text-muted-foreground">Completed with local fixture data</p></div></div>)}</div></div>}</section>;
 }
 
 function SidebarItem({ icon: Icon, label, active = false }: { icon: typeof LayoutDashboard; label: string; active?: boolean }) {
