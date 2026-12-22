@@ -4,12 +4,8 @@ import {
   Bot,
   Check,
   ChevronDown,
-  Circle,
-  ClipboardList,
   Coins,
-  Paperclip,
-  Send,
-  Sparkles,
+  ClipboardList,
   Terminal,
   Zap,
 } from "lucide-react";
@@ -17,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { CeliuzLogo } from "@/components/celiuz-logo";
 import { Reveal } from "@/components/landing/reveal";
 import { ModelIcon, type ModelIconName } from "@/components/model-icon";
+import { ProductPreview } from "@/components/landing/product-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -114,9 +111,8 @@ function Brand() {
   );
 }
 
-function ProductPreview() {
-  return (
-    <div className="preview-plate relative mx-auto w-full max-w-6xl border border-foreground bg-background">
+/* ProductPreview moved to a client component so the public product preview can animate like an agent run. */
+/*
       <div className="flex items-center justify-between border-b border-foreground px-3 py-3 sm:px-5">
         <div className="flex items-center gap-2" aria-hidden="true">
           <Circle className="size-2.5 fill-foreground" />
@@ -202,15 +198,15 @@ function ProductPreview() {
       </div>
     </div>
   );
-}
+*/
 
 export default async function LandingPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  // Landing, app, and auth share the root domain. Set NEXT_PUBLIC_APP_URL
-  // only if the app ever moves back to a separate subdomain.
-  const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  // Landing lives on the root domain (Vercel) but the app + auth live on the
+  // app subdomain (Coolify). Send signup/login/entry there.
+  const APP_URL = "https://app.celiuz.my.id";
   let appLink = `${APP_URL}/login`;
   if (user) {
     const { data: profile } = await supabase
