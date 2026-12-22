@@ -2,6 +2,17 @@
   "name": "celiuz-ai",
   "version": "0.1.0",
   "private": true,
+  "description": "Self-hosted AI coding agent platform with GitHub integration and sandboxed execution",
+  "license": "MIT",
+  "author": "BangDills",
+  "homepage": "https://app.celiuz.my.id",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BangDills/saaschet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BangDills/saaschet/issues"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
