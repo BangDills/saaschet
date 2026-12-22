@@ -11,6 +11,8 @@ import {
   putFiles,
   deleteFile,
   createPullRequest,
+  fetchIssues,
+  fetchPullRequests,
   parseRepoSlug,
 } from "@/lib/github/client";
 import { searchWeb, formatSearchResults } from "@/lib/chat/web-search";
@@ -144,6 +146,82 @@ export function createAgentTools(ctx: AgentContext) {
 
   const readTools = {
     /* ── READ tools ─────────────────────────────────────────────────── */
+
+    list_issues: tool({
+      description:
+        "List GitHub issues in the connected repository for maintainer triage. " +
+        "Pull requests are excluded. Use this to review backlog, identify stale reports, " +
+        "summarize priorities, or prepare an issue response. This tool is read-only.",
+      inputSchema: schema<{
+        state?: "open" | "closed" | "all";
+        limit?: number;
+      }>({
+        type: "object",
+        properties: {
+          state: {
+            type: "string",
+            enum: ["open", "closed", "all"],
+            description: "Issue state to fetch. Defaults to open.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 30,
+            description: "Maximum number of issues. Defaults to 20.",
+          },
+        },
+        additionalProperties: false,
+      }),
+      execute: async ({
+        state = "open",
+        limit = 20,
+      }: {
+        state?: "open" | "closed" | "all";
+        limit?: number;
+      }) => ({
+        repository: ctx.repoSlug,
+        state,
+        items: await fetchIssues(owner, name, ctx.githubToken, { state, limit }),
+      }),
+    }),
+
+    list_pull_requests: tool({
+      description:
+        "List pull requests in the connected repository for maintainer review. " +
+        "Returns titles, labels, authors, branches, body excerpts, and timestamps. " +
+        "Use this to summarize review queues or identify stale pull requests. This tool is read-only.",
+      inputSchema: schema<{
+        state?: "open" | "closed" | "all";
+        limit?: number;
+      }>({
+        type: "object",
+        properties: {
+          state: {
+            type: "string",
+            enum: ["open", "closed", "all"],
+            description: "Pull request state to fetch. Defaults to open.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 30,
+            description: "Maximum number of pull requests. Defaults to 20.",
+          },
+        },
+        additionalProperties: false,
+      }),
+      execute: async ({
+        state = "open",
+        limit = 20,
+      }: {
+        state?: "open" | "closed" | "all";
+        limit?: number;
+      }) => ({
+        repository: ctx.repoSlug,
+        state,
+        items: await fetchPullRequests(owner, name, ctx.githubToken, { state, limit }),
+      }),
+    }),
 
     list_files: tool({
       description:
@@ -1134,6 +1212,8 @@ export function createAgentTools(ctx: AgentContext) {
 
 export type AgentTools = ReturnType<typeof createAgentTools>;
 export const AGENT_TOOL_NAMES = [
+  "list_issues",
+  "list_pull_requests",
   "list_files",
   "read_file",
   "search_code",

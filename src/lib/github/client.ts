@@ -40,6 +40,112 @@ export type GitHubRepoBundle = {
   files: GitHubFile[];
 };
 
+export type GitHubWorkItem = {
+  kind: "issue" | "pull_request";
+  number: number;
+  title: string;
+  state: string;
+  url: string;
+  author: string | null;
+  labels: string[];
+  body: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  draft?: boolean;
+  headBranch?: string;
+  baseBranch?: string;
+};
+
+type GitHubWorkItemResponse = {
+  number: number;
+  title: string;
+  state: string;
+  html_url: string;
+  user?: { login?: string | null } | null;
+  labels?: Array<{ name?: string | null }>;
+  body?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  draft?: boolean | null;
+  head?: { ref?: string | null };
+  base?: { ref?: string | null };
+};
+
+const MAX_WORK_ITEM_BODY = 2_000;
+
+function summarizeWorkItem(
+  item: GitHubWorkItemResponse,
+  kind: GitHubWorkItem["kind"],
+): GitHubWorkItem {
+  return {
+    kind,
+    number: item.number,
+    title: item.title,
+    state: item.state,
+    url: item.html_url,
+    author: item.user?.login ?? null,
+    labels: (item.labels ?? [])
+      .map((label) => label.name)
+      .filter((label): label is string => Boolean(label))
+      .slice(0, 20),
+    body: item.body ? item.body.slice(0, MAX_WORK_ITEM_BODY) : null,
+    createdAt: item.created_at ?? null,
+    updatedAt: item.updated_at ?? null,
+    ...(kind === "pull_request"
+      ? {
+          draft: item.draft ?? false,
+          headBranch: item.head?.ref ?? undefined,
+          baseBranch: item.base?.ref ?? undefined,
+        }
+      : {}),
+  };
+}
+
+async function fetchWorkItems(
+  owner: string,
+  name: string,
+  endpoint: "issues" | "pulls",
+  kind: GitHubWorkItem["kind"],
+  token: string | undefined,
+  options: { state?: "open" | "closed" | "all"; limit?: number } = {},
+): Promise<GitHubWorkItem[]> {
+  const state = options.state ?? "open";
+  const limit = Math.min(30, Math.max(1, Math.floor(options.limit ?? 20)));
+  const res = await ghFetch(
+    `${GH_API}/repos/${owner}/${name}/${endpoint}?state=${state}&per_page=${limit}&sort=updated&direction=desc`,
+    token,
+  );
+  if (!res.ok) {
+    throw new Error(
+      `GitHub ${res.status}: ${await res.text().then((t) => t.slice(0, 200))}`,
+    );
+  }
+  const items = (await res.json()) as GitHubWorkItemResponse[];
+  return items
+    .filter((item) => endpoint !== "issues" || !item.html_url.includes("/pull/"))
+    .map((item) => summarizeWorkItem(item, kind));
+}
+
+/** Fetch issues for maintainer triage, excluding pull requests. */
+export function fetchIssues(
+  owner: string,
+  name: string,
+  token?: string,
+  options?: { state?: "open" | "closed" | "all"; limit?: number },
+): Promise<GitHubWorkItem[]> {
+  return fetchWorkItems(owner, name, "issues", "issue", token, options);
+}
+
+/** Fetch pull requests for maintainer review. */
+export function fetchPullRequests(
+  owner: string,
+  name: string,
+  token?: string,
+  options?: { state?: "open" | "closed" | "all"; limit?: number },
+): Promise<GitHubWorkItem[]> {
+  return fetchWorkItems(owner, name, "pulls", "pull_request", token, options);
+}
+
 function authHeaders(token?: string): HeadersInit {
   const h: Record<string, string> = {
     Accept: "application/vnd.github+json",
