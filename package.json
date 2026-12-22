@@ -26,7 +26,7 @@
     "test": "tsx src/lib/agent/action-registry.test.ts && tsx src/components/chat/activity/build-timeline.selfcheck.ts && tsx src/lib/chat/run-registry.selfcheck.ts && tsx src/lib/chat/background-run.selfcheck.ts && tsx src/components/chat/markdown-segments.selfcheck.ts && tsx src/components/chat/pull-request-summary.selfcheck.ts && tsx src/lib/logger.selfcheck.ts && tsx src/lib/env.selfcheck.ts && tsx src/lib/chat/structured-memory.selfcheck.ts && tsx src/lib/chat/blank-chat.selfcheck.ts && tsx src/lib/daytona/sandbox-heal.selfcheck.ts && tsx src/lib/github/installation-repos.selfcheck.ts && tsx src/lib/indexing/chunk.selfcheck.ts && tsx src/lib/payments/qris-dynamic.selfcheck.ts"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^3.0.67",
+    "@ai-sdk/openai": "^4.0.141",
     "@ai-sdk/react": "^3.0.195",
     "@daytona/sdk": "0.203.0",
     "@lobehub/icons": "^5.11.0",
