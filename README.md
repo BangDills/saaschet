@@ -26,6 +26,11 @@ The project is maintained by **[BangDills](https://github.com/BangDills)**. Cont
 - **Streaming** — real-time tool call streaming dengan context trimming
 - **Background agent + resume** — agent run terlepas dari HTTP request: tutup tab atau pindah halaman tidak membunuh task 10–20 tool call. Server menyimpan sendiri hasilnya, dan saat kembali UI otomatis nyambung lagi ke run yang masih jalan (replay + live)
 
+### OSS Maintainer Workflows
+- **Issue triage** — Agent Mode can inspect the connected repository's open, closed, or complete issue queue without mixing pull requests into the result.
+- **Pull-request review queue** — Agent Mode can summarize open PRs, labels, authors, branches, and update times before starting a code review.
+- **Release preparation** — Combine repository metadata, changelog, CI, issues, and pull requests in one maintainer conversation before publishing a release.
+
 ### Projects
 - **Project folders** — kelompokkan conversation ke project dengan nama, warna, deskripsi
 - **Sidebar integration** — project list di sidebar dengan conversation count
@@ -113,6 +118,7 @@ the app builds without them.
 - [Project governance](GOVERNANCE.md)
 - [Roadmap](ROADMAP.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
+- [OSS maintainer workflows](docs/OSS_MAINTAINER_WORKFLOWS.md)
 - [cPanel deployment](DEPLOY_CPANEL.md)
 - [Privacy policy](PRIVACY.md)
 - [Terms of Service](TERMS.md)
