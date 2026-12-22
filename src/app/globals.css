@@ -210,6 +210,38 @@ body:has([data-app-shell]) {
     box-shadow 0.45s var(--ease-out-expo);
 }
 
+.typing-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.12em;
+  animation: typing-blink 0.85s steps(1) infinite;
+}
+
+.motion-live-dot {
+  animation: live-pulse 1.5s ease-in-out infinite;
+}
+
+.motion-spark {
+  animation: spark-pulse 1.4s ease-in-out infinite;
+}
+
+.motion-stage {
+  opacity: 0.45;
+  transition: opacity 0.4s ease, background-color 0.4s ease;
+}
+
+.motion-stage-active {
+  opacity: 1;
+  animation: stage-rise 0.55s var(--ease-out-expo) both;
+}
+
+@keyframes typing-blink { 0%, 48% { opacity: 1; } 49%, 100% { opacity: 0; } }
+@keyframes live-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes spark-pulse { 0%, 100% { transform: scale(0.9); opacity: 0.5; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes stage-rise { from { transform: translateY(5px); opacity: 0.2; } to { transform: translateY(0); opacity: 1; } }
+
 @media (min-width: 640px) {
   .preview-plate {
     box-shadow: 14px 14px 0 0 var(--foreground);
