@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import DemoClient from "./demo-client";
 
+export const dynamic = "force-dynamic";
+
 /**
  * A provider-free product tour for reviewers and local development.
  * Development keeps the route available by default. Production deployments
