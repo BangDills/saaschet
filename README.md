@@ -97,6 +97,10 @@ npm run dev
 
 The minimum useful setup needs a Supabase project and a Fireworks-compatible model key. GitHub App, sandbox, search, memory, and documentation integrations can be enabled independently. A local demo can start with the required variables in `.env.example` and add optional providers later.
 
+### Demo Mode
+
+Run `npm run dev` and open `/demo` to explore a provider-free product tour. Development exposes this route automatically. A production deployment must set `DEMO_MODE=true` explicitly. Demo Mode uses local fixture data and never contacts Supabase, GitHub, model providers, Daytona, or payment services.
+
 ## ✅ Checks
 
 ```bash
