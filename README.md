@@ -1,6 +1,15 @@
 # Celiuz AI — AI Coding Agent Platform
 
+[![CI](https://github.com/BangDills/saaschet/actions/workflows/ci.yml/badge.svg)](https://github.com/BangDills/saaschet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Platform AI coding agent dengan integrasi GitHub, live sandbox execution, multi-model OpenAI-compatible, dan dashboard lengkap dengan autentikasi. Dibangun dengan **Next.js 16**, **React 19**, **Tailwind CSS v4**, dan **Vercel AI SDK**.
+
+## Project status
+
+Celiuz AI is an early-stage, self-hosted open-source application. The public deployment at [app.celiuz.my.id](https://app.celiuz.my.id) is the reference deployment, while this repository is the source for local and self-hosted installations. Interfaces and provider integrations can change between commits. Review the security, privacy, and deployment documents before using it with sensitive repositories.
+
+The project is maintained by **[BangDills](https://github.com/BangDills)**. Contributions and focused bug reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md), and [ROADMAP.md](ROADMAP.md).
 
 ## ✨ Features
 
@@ -81,6 +90,8 @@ npm run dev
 # Open http://localhost:3000
 ```
 
+The minimum useful setup needs a Supabase project and a Fireworks-compatible model key. GitHub App, sandbox, search, memory, and documentation integrations can be enabled independently. A local demo can start with the required variables in `.env.example` and add optional providers later.
+
 ## ✅ Checks
 
 ```bash
@@ -93,6 +104,22 @@ npm run build       # next build
 GitHub Actions runs all four on every push to `main` and every pull request
 (`.github/workflows/ci.yml`), cheapest step first. No secrets are needed —
 the app builds without them.
+
+## 🧭 Documentation
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Project governance](GOVERNANCE.md)
+- [Roadmap](ROADMAP.md)
+- [Architecture overview](docs/ARCHITECTURE.md)
+- [cPanel deployment](DEPLOY_CPANEL.md)
+- [Privacy policy](PRIVACY.md)
+- [Terms of Service](TERMS.md)
+
+## 🔐 Security and data handling
+
+Never commit `.env.local`, provider keys, GitHub App private keys, service-role keys, payment data, or private repository contents. The server is the trust boundary for credentials and privileged actions. Report suspected vulnerabilities privately using [SECURITY.md](SECURITY.md). The current list of external processors and retention commitments is documented in [PRIVACY.md](PRIVACY.md).
 
 ## 🔑 Environment Variables
 
@@ -201,5 +228,5 @@ See **[DEPLOY_CPANEL.md](./DEPLOY_CPANEL.md)** for the step-by-step guide.
 
 ## 📄 License
 
-MIT
+This project is licensed under the [MIT License](LICENSE).
 
