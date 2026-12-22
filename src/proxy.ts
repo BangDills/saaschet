@@ -1,7 +1,11 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
 export async function proxy(request: NextRequest) {
+  // Demo Mode is provider-free and must remain reachable before Supabase is configured.
+  if (request.nextUrl.pathname.startsWith("/demo")) {
+    return NextResponse.next();
+  }
   return await updateSession(request);
 }
 
