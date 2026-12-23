@@ -206,7 +206,7 @@ export default async function LandingPage() {
 
   // Landing lives on the root domain (Vercel) but the app + auth live on the
   // app subdomain (Coolify). Send signup/login/entry there.
-  const APP_URL = "https://app.celiuz.my.id";
+  const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "";
   let appLink = `${APP_URL}/login`;
   if (user) {
     const { data: profile } = await supabase
