@@ -7,9 +7,12 @@ const contentSecurityPolicy = [
   // Tailwind injects styles at runtime; Next also uses inline styles.
   "style-src 'self' 'unsafe-inline'",
   // Next hydration needs inline scripts in production.
-  "script-src 'self' 'unsafe-inline'",
+  // Zendesk Web Widget loads its snippet from static.zdassets.com.
+  "script-src 'self' 'unsafe-inline' https://static.zdassets.com",
   // API + Supabase realtime + GitHub.
-  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com",
+  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.smooch.io wss://*.zendesk.com wss://api.smooch.io",
+  "frame-src https://*.zendesk.com https://*.zdassets.com",
+  "media-src 'self' https://static.zdassets.com",
   "font-src 'self' data:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
