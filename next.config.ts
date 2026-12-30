@@ -5,15 +5,15 @@ const contentSecurityPolicy = [
   // Avatars + lobehub icons + GitHub + Supabase storage + user uploads.
   "img-src 'self' data: blob: https:",
   // Tailwind injects styles at runtime; Next also uses inline styles.
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://*.zdassets.com",
   // Next hydration needs inline scripts in production.
   // Zendesk Web Widget loads its snippet from static.zdassets.com.
-  "script-src 'self' 'unsafe-inline' https://static.zdassets.com",
+  "script-src 'self' 'unsafe-inline' https://*.zdassets.com",
   // API + Supabase realtime + GitHub.
-  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.smooch.io wss://*.zendesk.com wss://api.smooch.io",
-  "frame-src https://*.zendesk.com https://*.zdassets.com",
+  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.zdusercontent.com https://*.smooch.io https://*.twilio.com https://*.sentry.io wss://*.zendesk.com wss://*.smooch.io wss://voice-js.roaming.twilio.com",
+  "frame-src https://*.zendesk.com https://*.zdassets.com https://*.smooch.io",
   "media-src 'self' https://static.zdassets.com",
-  "font-src 'self' data:",
+  "font-src 'self' data: https://*.zdassets.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
