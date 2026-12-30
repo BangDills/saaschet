@@ -10,9 +10,10 @@ const contentSecurityPolicy = [
   // Zendesk Web Widget loads its snippet from static.zdassets.com.
   "script-src 'self' 'unsafe-inline' https://*.zdassets.com",
   // API + Supabase realtime + GitHub.
-  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.zdusercontent.com https://*.smooch.io https://*.twilio.com https://*.sentry.io wss://*.zendesk.com wss://*.smooch.io wss://voice-js.roaming.twilio.com",
+  "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.zdusercontent.com https://*.smooch.io https://*.twilio.com https://*.sentry.io wss://*.zendesk.com wss://*.smooch.io wss://voice-js.roaming.twilio.com https://*.zopim.com wss://*.zopim.com",
   "frame-src https://*.zendesk.com https://*.zdassets.com https://*.smooch.io",
   "media-src 'self' https://static.zdassets.com",
+  "worker-src 'self' blob: https://*.zdassets.com",
   "font-src 'self' data: https://*.zdassets.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
