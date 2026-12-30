@@ -8,7 +8,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline' https://*.zdassets.com",
   // Next hydration needs inline scripts in production.
   // Zendesk Web Widget loads its snippet from static.zdassets.com.
-  "script-src 'self' 'unsafe-inline' https://*.zdassets.com",
+  "script-src 'self' 'unsafe-inline' https://*.zdassets.com https://*.zendesk.com https://*.smooch.io",
   // API + Supabase realtime + GitHub.
   "connect-src 'self' https://api.fireworks.ai https://*.supabase.co wss://*.supabase.co https://api.github.com https://*.zendesk.com https://*.zdassets.com https://*.zdusercontent.com https://*.smooch.io https://*.twilio.com https://*.sentry.io wss://*.zendesk.com wss://*.smooch.io wss://voice-js.roaming.twilio.com https://*.zopim.com wss://*.zopim.com",
   "frame-src https://*.zendesk.com https://*.zdassets.com https://*.smooch.io",
