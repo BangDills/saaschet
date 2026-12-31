@@ -14,6 +14,9 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn, getInitials } from "@/lib/utils";
+import { performClientSignOutCleanup } from "@/lib/client-session-cleanup";
+import { clearProjectsCache } from "@/components/dashboard/projects-list";
+import { clearRecentChatsCache } from "@/components/dashboard/recent-chats";
 
 /**
  * The account page. Everything a member needs to manage about themselves —
@@ -223,6 +226,12 @@ export function ProfileSettings({
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
+    performClientSignOutCleanup({
+      zE: window.zE,
+      localStorage: window.localStorage,
+      sessionStorage: window.sessionStorage,
+      extraResetters: [clearProjectsCache, clearRecentChatsCache],
+    });
     try {
       const { signOut } = await import("@/app/(auth)/login/actions");
       await signOut();

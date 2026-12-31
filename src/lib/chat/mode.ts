@@ -48,62 +48,133 @@ export const WRITE_TOOL_NAMES = new Set([
 ]);
 
 /**
- * Shell patterns that mark a sandbox command as risky (mutating). Anything
- * else — ls, cat, git status, npm test, npm run build, grep — is read-only and
- * passes without an approval prompt. This is what stops ask-first mode from
- * interrupting on every harmless `run_command`.
+ * Shell patterns that always mark a sandbox command as risky (mutating, network,
+ * code execution, environment dump, redirection, or shell expansion).
  */
 const RISKY_COMMAND_PATTERNS = [
   /\brm\b/, /\bmv\b/, /\bcp\b/, /\bmkdir\b/, /\btouch\b/, /\bchmod\b/, /\bchown\b/,
-  /\bgit\s+(push|commit|merge|rebase|reset|checkout|switch|restore|clean|apply|am|tag)\b/,
-  /\bnpm\s+(install|i|ci|uninstall|remove|update|publish|link)\b/,
-  /\byarn\s+(add|remove|install|publish)\b/, /\bpnpm\s+(add|remove|install|publish)\b/,
-  /\bpip\s+install\b/, /\bapt(-get)?\s+(install|remove)\b/,
-  />\s*[^|]/, />>/, /\btee\b/, /\bdd\b/, /\bkill\b/, /\bpkill\b/, /\bshutdown\b/, /\breboot\b/,
-  /\bwrite_file\b|\bdeploy\b/, /\bcurl\b[^|]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|-d\s)/,
+  /\bgit\b[\s\S]*\b(push|commit|merge|rebase|reset|checkout|switch|restore|clean|apply|am|tag|remote|config|branch\s+-[dDmM]|stash\s+(drop|clear|pop|apply))\b/,
+  /\bnpm\s+(install|i|ci|uninstall|remove|update|publish|link|exec)\b/,
+  /\byarn\s+(add|remove|install|publish|dlx)\b/, /\bpnpm\s+(add|remove|install|publish|dlx)\b/,
+  /\bpip3?\s+install\b/, /\bapt(-get)?\s+(install|remove|purge)\b/,
+  /\bcurl\b/, /\bwget\b/, /\bnc\b/, /\bncat\b/, /\bsocat\b/, /\bssh\b/, /\bscp\b/, /\brsync\b/,
+  /\bnode\b/, /\bpython3?\b/, /\btsx\b/, /\bts-node\b/, /\bperl\b/, /\bruby\b/, /\bphp\b/,
+  /\b(sh|bash|zsh|dash|ksh)\b/, /\beval\b/, /\bexec\b/, /\benv\b/, /\bprintenv\b/, /\bexport\b/,
+  /\bsed\b[\s\S]*\s-i\b/,
+  /\bfind\b[\s\S]*\s-(exec|execdir|ok|okdir|delete|fprint|fls)\b/,
+  />\s*[^|]|>>|<|\$\(|`|<\(|>\(|[\r\n]/,
+  /\btee\b/, /\bdd\b/, /\bkill\b/, /\bpkill\b/, /\bshutdown\b/, /\breboot\b/,
+  /\bwrite_file\b|\bdeploy\b/,
 ];
 
-/** True when a sandbox command looks like it mutates state (vs read-only). */
-export function isRiskyCommand(command: string): boolean {
-  return RISKY_COMMAND_PATTERNS.some((re) => re.test(command));
+const SAFE_READONLY_COMMANDS = new Set([
+  "ls", "cat", "head", "tail", "wc", "pwd", "whoami", "uname", "date",
+  "stat", "file", "du", "df", "which", "echo", "grep", "egrep", "fgrep",
+  "rg", "sort", "uniq", "cut", "tr", "diff", "find",
+]);
+
+const SAFE_GIT_SUBCOMMANDS = new Set([
+  "status", "diff", "log", "show", "rev-parse", "ls-files", "blame",
+  "shortlog", "describe",
+]);
+
+function isSafeSingleReadOnlySegment(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!trimmed) return false;
+  const tokens = trimmed.split(/\s+/);
+  const bin = tokens[0];
+
+  if (bin === "git") {
+    let i = 1;
+    while (i < tokens.length) {
+      const tok = tokens[i];
+      if (tok === "-C" || tok === "-c" || tok === "--git-dir" || tok === "--work-tree") {
+        i += 2;
+        continue;
+      }
+      if (tok === "--no-pager" || tok === "-P" || tok === "--bare") {
+        i += 1;
+        continue;
+      }
+      if (tok.startsWith("-")) return false;
+      return SAFE_GIT_SUBCOMMANDS.has(tok);
+    }
+    return false;
+  }
+
+  return SAFE_READONLY_COMMANDS.has(bin);
 }
 
 /**
- * Per-turn approval memory for ask-first mode (the "C" half): once the user
- * approves a tool of a given name, later calls of the same tool in the same
- * turn are auto-approved instead of prompting again. Repo-write tools are
- * excluded — they always ask, because each one is a distinct irreversible
- * action. Only sandbox commands/tools get the remember-once treatment, and
- * only when the command is risky in the first place.
+ * True when a sandbox command looks mutating, unsafe, or outside the strict
+ * read-only command allowlist. Unknown binaries and chained control operators
+ * (`;`, `&&`, `||`) require explicit approval in Ask-first mode.
+ */
+export function isRiskyCommand(command: string): boolean {
+  const trimmed = command.trim();
+  if (!trimmed) return true;
+  if (RISKY_COMMAND_PATTERNS.some((re) => re.test(trimmed))) return true;
+  if (/[;&]/.test(trimmed)) return true;
+
+  const segments = trimmed.split("|");
+  return !segments.every(isSafeSingleReadOnlySegment);
+}
+
+function approvalKey(toolName: string, input: unknown): string {
+  try {
+    return `${toolName}:${JSON.stringify(input ?? null)}`;
+  } catch {
+    return `${toolName}:[unserializable]`;
+  }
+}
+
+/**
+ * True if this tool invocation inherently requires explicit user approval in
+ * "ask" mode (ignoring any prior approval memory).
+ */
+export function requiresApproval(toolName: string, input: unknown): boolean {
+  if (REPO_WRITE_TOOL_NAMES.has(toolName)) return true;
+  if (!SANDBOX_TOOL_NAMES.has(toolName)) return false;
+  if (toolName === "run_command") {
+    const cmd =
+      input && typeof input === "object" && "command" in input
+        ? String((input as { command?: unknown }).command ?? "")
+        : "";
+    return isRiskyCommand(cmd);
+  }
+  return true;
+}
+
+/**
+ * Per-turn approval memory for ask-first mode.
+ *
+ * Security invariant:
+ *  - Read-only `run_command` executions (where `requiresApproval` is false)
+ *    NEVER record approval.
+ *  - Approving one risky command or file write NEVER blanket-approves
+ *    subsequent calls with different inputs/paths. Only identical exact-input
+ *    replays of an already-approved sandbox call may skip re-prompting.
+ *  - Repo-write tools always prompt on every call.
  */
 export function makeApprovalDecider() {
-  const approvedSandboxTools = new Set<string>();
-  /**
-   * Decide, for one tool call, whether it must prompt for approval.
-   * `input` is the tool's argument object (used to inspect run_command's text).
-   */
+  const approvedSandboxInputs = new Set<string>();
+
   function needsApproval(toolName: string, input: unknown): boolean {
-    // Repo writes always ask — never remembered, each is a distinct irreversible action.
+    if (!requiresApproval(toolName, input)) return false;
     if (REPO_WRITE_TOOL_NAMES.has(toolName)) return true;
-    if (!SANDBOX_TOOL_NAMES.has(toolName)) return false;
-    // run_command is only gated when the command itself looks risky.
-    if (toolName === "run_command") {
-      const cmd =
-        input && typeof input === "object" && "command" in input
-          ? String((input as { command?: unknown }).command ?? "")
-          : "";
-      if (!isRiskyCommand(cmd)) return false;
-    }
-    // Remember-once: a previously approved sandbox tool auto-approves (the "C").
-    if (approvedSandboxTools.has(toolName)) return false;
-    return true;
+    return !approvedSandboxInputs.has(approvalKey(toolName, input));
   }
-  /** Record that the user approved a sandbox tool — later calls auto-approve. */
-  function recordApproval(toolName: string) {
-    if (SANDBOX_TOOL_NAMES.has(toolName) && !REPO_WRITE_TOOL_NAMES.has(toolName)) {
-      approvedSandboxTools.add(toolName);
+
+  function recordApproval(toolName: string, input: unknown) {
+    if (!SANDBOX_TOOL_NAMES.has(toolName) || REPO_WRITE_TOOL_NAMES.has(toolName)) {
+      return;
     }
+    if (!requiresApproval(toolName, input)) {
+      return;
+    }
+    approvedSandboxInputs.add(approvalKey(toolName, input));
   }
+
   return { needsApproval, recordApproval };
 }
 
@@ -117,18 +188,12 @@ export function parseTurnMode(raw: unknown): TurnMode {
 }
 
 /**
- * Ask-first gate (B + C combined). In "ask" mode each write tool gets a
- * `needsApproval` function instead of a blanket `true`:
- *
- *  - **B (selective):** `run_command` only prompts when the command text looks
- *    risky (push, rm, install, redirect, …). Read-only commands pass silently.
- *  - **C (remember-once):** once the user approves a sandbox tool of a given
- *    name, later calls of the same tool in the same turn auto-approve, so a
- *    4-command sequence prompts once, not four times. Repo-write tools always
- *    prompt — each is a distinct irreversible action.
- *
- * Read tools pass through untouched. Only tools created by `tool()` (plain
- * objects with an `execute`) are gated.
+ * Ask-first gate. In "ask" mode each write tool gets a `needsApproval` function:
+ *  - Read-only `run_command` calls pass silently without poisoning approval memory.
+ *  - Risky `run_command` calls, `execute_code`, `sandbox_write_file*`, and all
+ *    repo-write tools require explicit user approval.
+ *  - Only exact-input replays of an explicitly approved sandbox call bypass
+ *    re-prompting in the same turn.
  */
 export function gateWriteToolsForApproval<T extends Record<string, unknown>>(
   tools: T,
@@ -145,13 +210,14 @@ export function gateWriteToolsForApproval<T extends Record<string, unknown>>(
       out[name] = {
         ...(def as object),
         needsApproval: (input: unknown) => decider.needsApproval(name, input),
-        // Wrap execute so a successful run records the approval for
-        // remember-once (the "C" half). Only fires after the user approved,
-        // because the SDK only runs execute post-approval.
         ...(original.execute
           ? {
               execute: async (input: unknown, opts?: unknown) => {
-                decider.recordApproval(name);
+                // Only record approval when this exact call actually required
+                // approval (meaning the SDK only reached execute post-approval).
+                if (requiresApproval(name, input)) {
+                  decider.recordApproval(name, input);
+                }
                 return original.execute!(input, opts);
               },
             }

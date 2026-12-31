@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   CreditCard,
+  LifeBuoy,
   LogOut,
   Monitor,
   Moon,
@@ -14,6 +15,10 @@ import {
   User,
 } from "lucide-react";
 import { signOut } from "@/app/(auth)/login/actions";
+import { performClientSignOutCleanup } from "@/lib/client-session-cleanup";
+import { openZendeskSupport } from "@/lib/zendesk-theme";
+import { clearProjectsCache } from "@/components/dashboard/projects-list";
+import { clearRecentChatsCache } from "@/components/dashboard/recent-chats";
 import { cn } from "@/lib/utils";
 
 export type SidebarUserMenuProps = {
@@ -81,6 +86,17 @@ export function SidebarUserMenu({
               label="Langganan"
               onNavigate={() => setOpen(false)}
             />
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                openZendeskSupport(window.zE);
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-accent"
+            >
+              <LifeBuoy className="size-4" />
+              Bantuan
+            </button>
           </nav>
 
           {/* Theme switcher */}
@@ -112,7 +128,17 @@ export function SidebarUserMenu({
 
           {/* Logout */}
           <div className="border-t border-border p-1.5">
-            <form action={signOut}>
+            <form
+              action={signOut}
+              onSubmit={() => {
+                performClientSignOutCleanup({
+                  zE: window.zE,
+                  localStorage: window.localStorage,
+                  sessionStorage: window.sessionStorage,
+                  extraResetters: [clearProjectsCache, clearRecentChatsCache],
+                });
+              }}
+            >
               <button
                 type="submit"
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-destructive transition-colors hover:bg-destructive/10"

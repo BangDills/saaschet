@@ -14,6 +14,7 @@ import {
   Copy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { classifyMarkdownImageSrc } from "@/lib/safe-url";
 import { splitStreamingSegments } from "./markdown-segments";
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -184,16 +185,36 @@ const CodeBlock = React.memo(
  * ────────────────────────────────────────────────────────────────────── */
 
 const MD_COMPONENTS: Components = {
-  img: ({ src, alt }: { src?: string | Blob; alt?: string }) => (
-    // Remote and generated Markdown sources are dynamic, so their dimensions
-    // and host allow-list are not known ahead of time for next/image.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={typeof src === "string" ? src : undefined}
-      alt={alt ?? ""}
-      className="my-2 max-h-60 rounded-lg border border-border bg-muted object-contain"
-    />
-  ),
+  img: ({ src, alt }: { src?: string | Blob; alt?: string }) => {
+    const imgCheck = classifyMarkdownImageSrc(typeof src === "string" ? src : undefined);
+    if (imgCheck.kind === "inline") {
+      return (
+        // Remote external images are downgraded to click-only links above to
+        // prevent prompt-injection exfiltration; inline sources are data:/blob:/local.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={imgCheck.src}
+          alt={alt ?? ""}
+          referrerPolicy="no-referrer"
+          className="my-2 max-h-60 rounded-lg border border-border bg-muted object-contain"
+        />
+      );
+    }
+    if (imgCheck.kind === "external_link") {
+      return (
+        <a
+          href={imgCheck.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          className="my-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          [Gambar eksternal: {alt || imgCheck.hostname}]
+        </a>
+      );
+    }
+    return null;
+  },
   p: ({ children }: { children?: React.ReactNode }) => (
     <p className="mb-2.5 last:mb-0">{children}</p>
   ),
@@ -207,17 +228,21 @@ const MD_COMPONENTS: Components = {
     <li className="my-1 leading-6">{children}</li>
   ),
   a: ({ children, href }: { children?: React.ReactNode; href?: string }) => {
-    // Only allow safe URL schemes; block javascript:/data:/vbscript: etc.
+    const trimmed = href?.trim();
+    const hasControl = !!trimmed && /[\u0000-\u001f\u007f]/.test(trimmed);
+    const isProtocolRelative = !!trimmed && (trimmed.startsWith("//") || trimmed.startsWith("/\\"));
+    // Only allow safe URL schemes; block javascript:/data:/vbscript:/protocol-relative/control chars.
     const safe =
-      !href ||
-      /^(https?:|mailto:|tel:|\/|#|\.)/i.test(href) ||
-      !href.includes(":");
+      !trimmed ||
+      (!hasControl &&
+        !isProtocolRelative &&
+        (/^(https?:|mailto:|tel:|\/|#|\.)/i.test(trimmed) || !trimmed.includes(":")));
     return (
       <a
-        href={safe ? href : undefined}
+        href={safe ? trimmed : undefined}
         className="text-primary underline underline-offset-2 hover:opacity-80"
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
       >
         {children}
       </a>

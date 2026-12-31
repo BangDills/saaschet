@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ArrowUpRight, GitBranch, GitPullRequest } from "lucide-react";
+import { sanitizePullRequestUrl } from "@/lib/safe-url";
 import type { PullRequestSummary } from "./pull-request-summary";
 
 /**
@@ -9,17 +10,13 @@ import type { PullRequestSummary } from "./pull-request-summary";
  * a destination rather than a link buried in prose.
  */
 export function PullRequestCard({ pr }: { pr: PullRequestSummary }) {
+  const safeHref = sanitizePullRequestUrl(pr.url);
   const stats: string[] = [];
   if (pr.filesChanged > 0) stats.push(`${pr.filesChanged} file diubah`);
   if (pr.filesDeleted > 0) stats.push(`${pr.filesDeleted} file dihapus`);
 
-  return (
-    <a
-      href={pr.url}
-      target="_blank"
-      rel="noreferrer"
-      className="group my-3 flex items-start gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
+  const content = (
+    <>
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
         <GitPullRequest className="size-4" />
       </span>
@@ -47,7 +44,28 @@ export function PullRequestCard({ pr }: { pr: PullRequestSummary }) {
         </span>
       </span>
 
-      <ArrowUpRight className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+      {safeHref && (
+        <ArrowUpRight className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+      )}
+    </>
+  );
+
+  if (!safeHref) {
+    return (
+      <div className="my-3 flex items-start gap-3 rounded-xl border border-border bg-card p-3">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <a
+      href={safeHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group my-3 flex items-start gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {content}
     </a>
   );
 }

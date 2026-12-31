@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { tool, jsonSchema } from "ai";
 import type { Sandbox } from "@daytona/sdk";
 // Relative, not "@/...": sandbox-heal.selfcheck.ts imports this module and
@@ -6,6 +7,92 @@ import type { Sandbox } from "@daytona/sdk";
 import { createLogger } from "../logger";
 
 const sandboxLog = createLogger("sandbox");
+
+const REPO_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+
+/** Single-quote a string safely for POSIX shells. */
+export function shellQuote(value: string): string {
+  if (value.includes("\0")) {
+    throw new Error("Null byte is not allowed in shell argument");
+  }
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/** Strict GitHub `owner/repo` validator (rejects shell metacharacters, flags, and traversal). */
+export function validateRepoSlug(slug: string): {
+  owner: string;
+  repo: string;
+  normalized: string;
+} {
+  const trimmed = slug.trim();
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed) || /\s/.test(trimmed)) {
+    throw new Error("Invalid repository slug");
+  }
+  const parts = trimmed.split("/");
+  if (parts.length !== 2) {
+    throw new Error("Repository slug must be in 'owner/repo' format");
+  }
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, "");
+  for (const seg of [owner, repo]) {
+    if (
+      !REPO_SEGMENT_RE.test(seg) ||
+      seg === "." ||
+      seg === ".." ||
+      seg.startsWith("-")
+    ) {
+      throw new Error("Invalid repository owner or name");
+    }
+  }
+  return { owner, repo, normalized: `${owner}/${repo}` };
+}
+
+/** Validate and normalize a path strictly inside `workspace/repo`. */
+export function resolveSandboxRepoPath(
+  rawPath: string,
+  opts?: { allowEmpty?: boolean; forbidGitInternal?: boolean },
+): string {
+  if (typeof rawPath !== "string") {
+    throw new Error("Path must be a string");
+  }
+  if (CONTROL_CHAR_RE.test(rawPath) || rawPath.includes("\\")) {
+    throw new Error("Invalid characters in sandbox path");
+  }
+  const trimmed = rawPath.trim();
+  if (trimmed === "" || trimmed === ".") {
+    if (opts?.allowEmpty) return "workspace/repo";
+    throw new Error("Path is required");
+  }
+  if (trimmed.startsWith("/") || trimmed.startsWith("~")) {
+    throw new Error("Absolute or home-relative paths are not allowed");
+  }
+  const segments = trimmed.split("/");
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === "..") {
+      throw new Error("Path traversal is not allowed");
+    }
+  }
+  if (opts?.forbidGitInternal && segments[0] === ".git") {
+    throw new Error("Modifying .git internals is not allowed");
+  }
+  return `workspace/repo/${segments.join("/")}`;
+}
+
+/** Validate optional `cwd` for `run_command` so it stays within `workspace/repo`. */
+export function validateSandboxCwd(rawCwd?: string): string {
+  if (!rawCwd) return "workspace/repo";
+  const trimmed = rawCwd.trim();
+  if (trimmed === "" || trimmed === "." || trimmed === "workspace/repo") {
+    return "workspace/repo";
+  }
+  if (trimmed.startsWith("workspace/repo/")) {
+    return resolveSandboxRepoPath(trimmed.slice("workspace/repo/".length), {
+      allowEmpty: true,
+    });
+  }
+  return resolveSandboxRepoPath(trimmed, { allowEmpty: true });
+}
 
 /**
  * Context for sandbox tools — the sandbox instance is created in the
@@ -248,38 +335,53 @@ async function runStructured(
   stage: string,
 ): Promise<ToolResult> {
   const startedAt = Date.now();
-  const outFile = `/tmp/_cmd_out_${startedAt}`;
-  const errFile = `/tmp/_cmd_err_${startedAt}`;
-  // 2>&1 would merge streams; keep them separate, then echo the exit code on
-  // stdout so we can parse it. The wrapped command runs in a subshell.
-  const wrapped = `(${command}) 1>${outFile} 2>${errFile}; echo "__EXIT__:$?"`;
+  let safeCwd: string;
+  try {
+    safeCwd = validateSandboxCwd(cwd);
+  } catch (err) {
+    return {
+      success: false,
+      stage,
+      exitCode: -1,
+      error: err instanceof Error ? err.message : "Invalid working directory",
+      metadata: { durationMs: Date.now() - startedAt, timestamp: startedAt },
+    };
+  }
+  const runId = crypto.randomUUID();
+  const outFile = `/tmp/_celiuz_out_${runId}`;
+  const errFile = `/tmp/_celiuz_err_${runId}`;
+  // Newline before `)` prevents a trailing `# comment` in `command` from
+  // swallowing the closing subshell delimiter.
+  const wrapped = `(\n${command}\n) 1>${outFile} 2>${errFile}; echo "__EXIT__:$?"`;
   try {
     const resp = await execCommand(
       ctx,
       wrapped,
-      cwd || "workspace/repo",
+      safeCwd,
       undefined,
       timeout,
     );
-    // The wrapper always exits 0 (echo succeeds). Parse the real exit code
-    // from the __EXIT__ sentinel in stdout.
     const combined = resp.result || "";
     const m = combined.match(/__EXIT__:(-?\d+)\s*$/);
     const exitCode = m ? Number(m[1]) : resp.exitCode;
-    // Read the captured stdout/stderr files.
     let stdout = "";
     let stderr = "";
     try {
-      const o = await execCommand(ctx, `cat ${outFile} 2>/dev/null; rm -f ${outFile} ${errFile}`);
+      const o = await execCommand(ctx, `cat -- ${shellQuote(outFile)} 2>/dev/null`);
       stdout = o.result || "";
     } catch {
-      /* best-effort cleanup */
+      /* ignore */
     }
     try {
-      const e = await execCommand(ctx, `cat ${errFile} 2>/dev/null`);
+      const e = await execCommand(ctx, `cat -- ${shellQuote(errFile)} 2>/dev/null`);
       stderr = e.result || "";
     } catch {
       /* ignore */
+    }
+    try {
+      await execCommand(ctx, `rm -f -- ${shellQuote(outFile)} ${shellQuote(errFile)}`);
+    } catch {
+      /* best-effort cleanup */
     }
     const success = exitCode === 0;
     return {
@@ -288,11 +390,15 @@ async function runStructured(
       exitCode,
       stdout: truncate(stdout),
       stderr: truncate(stderr),
-      // keep legacy `output` for backward compat with any consumer
       ...(success ? {} : { error: truncate(stderr || stdout || `Command exited ${exitCode}`) }),
       metadata: { durationMs: Date.now() - startedAt, timestamp: startedAt },
     } as ToolResult & { output?: string };
   } catch (err) {
+    try {
+      await execCommand(ctx, `rm -f -- ${shellQuote(outFile)} ${shellQuote(errFile)}`);
+    } catch {
+      /* best-effort cleanup */
+    }
     return {
       success: false,
       stage,
@@ -448,9 +554,10 @@ export function createSandboxTools(ctx: SandboxContext) {
         await ensureCloned(ctx);
         const startedAt = Date.now();
         try {
+          const fullPath = resolveSandboxRepoPath(path);
           const response = await execCommand(
-      ctx,
-            `cat "workspace/repo/${path}"`,
+            ctx,
+            `cat -- ${shellQuote(fullPath)}`,
           );
           if (response.exitCode !== 0) {
             return {
@@ -507,10 +614,10 @@ export function createSandboxTools(ctx: SandboxContext) {
         await ensureCloned(ctx);
         const startedAt = Date.now();
         try {
-          const fullPath = `workspace/repo/${path}`;
+          const fullPath = resolveSandboxRepoPath(path, { forbidGitInternal: true });
           const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
           if (dir) {
-            const mkdirRes = await execCommand(ctx, `mkdir -p "${dir}"`);
+            const mkdirRes = await execCommand(ctx, `mkdir -p -- ${shellQuote(dir)}`);
             if (mkdirRes.exitCode !== 0) {
               return {
                 success: false,
@@ -522,11 +629,11 @@ export function createSandboxTools(ctx: SandboxContext) {
               } as ToolResult & { path: string };
             }
           }
-          // Use base64 to safely transfer content with special chars
+          // Use base64 + single-quoted POSIX printf to safely transfer arbitrary content
           const b64 = Buffer.from(content).toString("base64");
           const writeRes = await execCommand(
-      ctx,
-            `echo "${b64}" | base64 -d > "${fullPath}"`,
+            ctx,
+            `printf '%s' ${shellQuote(b64)} | base64 -d > ${shellQuote(fullPath)}`,
           );
           if (writeRes.exitCode !== 0) {
             return {
@@ -604,16 +711,32 @@ export function createSandboxTools(ctx: SandboxContext) {
         await Promise.all(
           files.map(async ({ path, content }) => {
             try {
-              const fullPath = `workspace/repo/${path}`;
+              const fullPath = resolveSandboxRepoPath(path, { forbidGitInternal: true });
               const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
               if (dir) {
-                await execCommand(ctx, `mkdir -p "${dir}"`);
+                const mkdirRes = await execCommand(ctx, `mkdir -p -- ${shellQuote(dir)}`);
+                if (mkdirRes.exitCode !== 0) {
+                  results.push({
+                    path,
+                    success: false,
+                    error: `Failed to create directory ${dir}: ${truncate(mkdirRes.result || "")}`,
+                  });
+                  return;
+                }
               }
               const b64 = Buffer.from(content).toString("base64");
-              await execCommand(
-      ctx,
-                `echo "${b64}" | base64 -d > "${fullPath}"`,
+              const writeRes = await execCommand(
+                ctx,
+                `printf '%s' ${shellQuote(b64)} | base64 -d > ${shellQuote(fullPath)}`,
               );
+              if (writeRes.exitCode !== 0) {
+                results.push({
+                  path,
+                  success: false,
+                  error: `Failed to write ${path}: ${truncate(writeRes.result || "")}`,
+                });
+                return;
+              }
               results.push({ path, success: true });
             } catch (err) {
               results.push({
@@ -652,12 +775,10 @@ export function createSandboxTools(ctx: SandboxContext) {
       execute: async ({ path }: { path?: string }) => {
         await ensureCloned(ctx);
         try {
-          const dir = path
-            ? `workspace/repo/${path}`
-            : "workspace/repo";
+          const dir = resolveSandboxRepoPath(path ?? "", { allowEmpty: true });
           const response = await execCommand(
-      ctx,
-            `find "${dir}" -maxdepth 2 -not -path '*/node_modules/*' -not -path '*/.git/*' | head -100`,
+            ctx,
+            `find ${shellQuote(dir)} -maxdepth 2 -not -path '*/node_modules/*' -not -path '*/.git/*' | head -100`,
           );
           return { files: response.result || "" };
         } catch (err) {
@@ -752,7 +873,7 @@ async function ensureCloned(ctx: SandboxContext): Promise<void> {
  * Clone the user's repo into the sandbox on first use.
  */
 async function cloneRepo(ctx: SandboxContext): Promise<void> {
-  const [owner, repo] = ctx.repoSlug.split("/");
+  const { owner, repo, normalized } = validateRepoSlug(ctx.repoSlug);
 
   // Clean token check: detect if token is empty, undefined, or string literal "undefined"/"null"
   const cleanToken = (ctx.githubToken || "").trim();
@@ -762,8 +883,26 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
     cleanToken !== "null";
 
   const publicCloneUrl = `https://github.com/${owner}/${repo}.git`;
-  const authenticatedCloneUrl = `https://x-access-token:${cleanToken}@github.com/${owner}/${repo}.git`;
-  const primaryCloneUrl = hasValidToken ? authenticatedCloneUrl : publicCloneUrl;
+  const basicAuth = hasValidToken
+    ? Buffer.from(`x-access-token:${cleanToken}`).toString("base64")
+    : "";
+  // Pass credentials strictly via ephemeral per-command git config env vars so
+  // the installation token never appears in shell command strings or .git/config.
+  const gitAuthEnv: Record<string, string> = hasValidToken
+    ? {
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+        GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basicAuth}`,
+      }
+    : { GIT_TERMINAL_PROMPT: "0" };
+
+  const scrubSecrets = (msg: string): string => {
+    let out = msg;
+    if (cleanToken) out = out.replaceAll(cleanToken, "[REDACTED]");
+    if (basicAuth) out = out.replaceAll(basicAuth, "[REDACTED]");
+    return out;
+  };
 
   // A reused sandbox (same conversation, later turn) already has the repo —
   // cloning into a non-empty directory would fail, so refresh it instead.
@@ -776,11 +915,19 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
       10,
     );
     if ((existing.result || "").includes("EXISTS")) {
+      // Scrub any legacy credential-bearing origin URL before refreshing.
       await execCommand(
-      ctx,
-        "cd workspace/repo && git fetch --all --prune && git pull --ff-only || true",
+        ctx,
+        `git -C workspace/repo remote set-url origin ${shellQuote(publicCloneUrl)}`,
         undefined,
         undefined,
+        10,
+      );
+      await execCommand(
+        ctx,
+        "git -C workspace/repo fetch --all --prune && git -C workspace/repo pull --ff-only || true",
+        undefined,
+        gitAuthEnv,
         60,
       );
       ctx.repoCloned = true;
@@ -789,7 +936,10 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
     }
   } catch (refreshErr) {
     // Fall through to a normal clone attempt.
-    console.warn("[sandbox] Repo presence check failed, attempting clone:", refreshErr);
+    console.warn(
+      "[sandbox] Repo presence check failed, attempting clone:",
+      scrubSecrets(refreshErr instanceof Error ? refreshErr.message : String(refreshErr)),
+    );
   }
 
   try {
@@ -802,19 +952,17 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
       10,
     );
 
-    // 2. IMPORTANT: Unset the sandbox credential helper globally in the sandbox git config
-    // This stops the sandbox from trying to use the sandbox's custom bearer auth which causes the
-    // "unauthorized: authentication failed: Bearer token is invalid" error.
+    // 2. Unset any pre-installed global credential helper in the sandbox.
     console.log(`[sandbox] Unsetting global git credential helper in sandbox`);
-    await execCommand(ctx, "git config --global --unset credential.helper");
+    await execCommand(ctx, "git config --global --unset credential.helper || true");
 
-    console.log(`[sandbox] Attempting manual shell git clone for ${ctx.repoSlug} (Auth: ${hasValidToken ? "yes" : "no"})`);
+    console.log(`[sandbox] Attempting git clone for ${normalized} (Auth: ${hasValidToken ? "yes" : "no"})`);
 
     let cloneResponse = await execCommand(
       ctx,
-      `git clone --depth 50 "${primaryCloneUrl}" workspace/repo`,
+      `git clone --depth 50 -- ${shellQuote(publicCloneUrl)} workspace/repo`,
       undefined,
-      undefined,
+      gitAuthEnv,
       60,
     );
 
@@ -822,20 +970,19 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
     if (cloneResponse.exitCode !== 0 && hasValidToken) {
       console.log(`[sandbox] Authenticated clone failed. Retrying with public clone URL as fallback.`);
 
-      // Clean up failed clone folder before retrying
       await execCommand(ctx, "rm -rf workspace/repo");
 
       cloneResponse = await execCommand(
-      ctx,
-        `git clone --depth 50 "${publicCloneUrl}" workspace/repo`,
+        ctx,
+        `git clone --depth 50 -- ${shellQuote(publicCloneUrl)} workspace/repo`,
         undefined,
-        undefined,
+        { GIT_TERMINAL_PROMPT: "0" },
         60,
       );
     }
 
     if (cloneResponse.exitCode !== 0) {
-      const errorMsg = cloneResponse.result || "Unknown git clone error";
+      const errorMsg = scrubSecrets(cloneResponse.result || "Unknown git clone error");
       const lowerMsg = errorMsg.toLowerCase();
       if (
         lowerMsg.includes("authentication") ||
@@ -844,43 +991,48 @@ async function cloneRepo(ctx: SandboxContext): Promise<void> {
         lowerMsg.includes("401") ||
         lowerMsg.includes("403")
       ) {
-        const tokenPrefix = ctx.githubToken ? ctx.githubToken.substring(0, 8) : "none";
-        const tokenLength = ctx.githubToken ? ctx.githubToken.length : 0;
         throw new Error(
-          `GitHub authentication failed (Token prefix: ${tokenPrefix}, length: ${tokenLength}). Your access token may have expired or is invalid. Please go to 'Profile Settings' and reconnect your GitHub account to refresh the token.`
+          "GitHub authentication failed. Your access token may have expired or is invalid. Please go to 'Profile Settings' and reconnect your GitHub account to refresh the token.",
         );
       }
       throw new Error(errorMsg);
     }
 
+    // Explicitly ensure origin uses the clean credential-free URL.
+    await execCommand(
+      ctx,
+      `git -C workspace/repo remote set-url origin ${shellQuote(publicCloneUrl)}`,
+      undefined,
+      undefined,
+      10,
+    );
+
     // Set a repo-local git identity so commits/merges inside the sandbox
-    // never fail on "empty user.name/user.email". Repo-local (not global) so
-    // we don't rely on prior sandbox state. Values come from env with sane
-    // defaults.
+    // never fail on "empty user.name/user.email".
     const gitUser = process.env.SANDBOX_GIT_USER_NAME || "Celiuz Agent";
     const gitEmail = process.env.SANDBOX_GIT_USER_EMAIL || "agent@celiuz.ai";
     try {
       await execCommand(
-      ctx,
-        `git -C workspace/repo config user.name "${gitUser.replace(/"/g, '\\"')}"`,
+        ctx,
+        `git -C workspace/repo config user.name ${shellQuote(gitUser)}`,
       );
       await execCommand(
-      ctx,
-        `git -C workspace/repo config user.email "${gitEmail.replace(/"/g, '\\"')}"`,
+        ctx,
+        `git -C workspace/repo config user.email ${shellQuote(gitEmail)}`,
       );
       console.log(`[sandbox] git identity set (${gitUser} <${gitEmail}>)`);
     } catch (configErr) {
-      // Non-fatal: log and continue. Commits may fail later if identity is
-      // required, and the tool result will surface that honestly.
-      console.warn(`[sandbox] git config set failed:`, configErr);
+      console.warn(
+        `[sandbox] git config set failed:`,
+        scrubSecrets(configErr instanceof Error ? configErr.message : String(configErr)),
+      );
     }
 
     ctx.repoCloned = true;
-    console.log(`[sandbox] Successfully cloned ${ctx.repoSlug} into sandbox`);
+    console.log(`[sandbox] Successfully cloned ${normalized} into sandbox`);
   } catch (err) {
-    console.error(`[sandbox] Clone failed:`, err);
-    throw new Error(
-      `Failed to clone ${ctx.repoSlug}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    const safeMsg = scrubSecrets(err instanceof Error ? err.message : String(err));
+    console.error(`[sandbox] Clone failed:`, safeMsg);
+    throw new Error(`Failed to clone ${normalized}: ${safeMsg}`);
   }
 }

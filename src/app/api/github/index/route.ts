@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveGitHubAuth } from "@/lib/github/app-client";
 import { indexRepo } from "@/lib/indexing/index-repo";
+import { validateRepoSlug } from "@/lib/daytona/sandbox-tools";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +35,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const repo = body.repo?.trim();
-  if (!repo || !repo.includes("/")) {
+  let repo: string;
+  try {
+    repo = validateRepoSlug(body.repo ?? "").normalized;
+  } catch {
     return NextResponse.json(
       { error: "repo must be in 'owner/name' form" },
       { status: 400 },
@@ -102,9 +105,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const repo = new URL(request.url).searchParams.get("repo")?.trim();
-  if (!repo) {
+  const rawRepo = new URL(request.url).searchParams.get("repo");
+  if (!rawRepo) {
     return NextResponse.json({ error: "repo is required" }, { status: 400 });
+  }
+
+  let repo: string;
+  try {
+    repo = validateRepoSlug(rawRepo).normalized;
+  } catch {
+    return NextResponse.json(
+      { error: "repo must be in 'owner/name' form" },
+      { status: 400 },
+    );
   }
 
   const { data } = await supabase
@@ -137,9 +150,19 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const repo = new URL(request.url).searchParams.get("repo")?.trim();
-  if (!repo) {
+  const rawRepo = new URL(request.url).searchParams.get("repo");
+  if (!rawRepo) {
     return NextResponse.json({ error: "repo is required" }, { status: 400 });
+  }
+
+  let repo: string;
+  try {
+    repo = validateRepoSlug(rawRepo).normalized;
+  } catch {
+    return NextResponse.json(
+      { error: "repo must be in 'owner/name' form" },
+      { status: 400 },
+    );
   }
 
   const admin = createAdminClient();

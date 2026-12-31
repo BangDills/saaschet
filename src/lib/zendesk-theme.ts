@@ -123,3 +123,81 @@ export function applyZendeskTheme(
     return false;
   }
 }
+
+const HIDDEN_LAUNCHER_PREFIXES = ["/ai-chat", "/prd-generator", "/demo"] as const;
+
+export function shouldHideZendeskLauncher(
+  pathname: string | null | undefined,
+): boolean {
+  if (!pathname) return false;
+  const clean = pathname.split("?")[0].split("#")[0];
+  return HIDDEN_LAUNCHER_PREFIXES.some(
+    (prefix) => clean === prefix || clean.startsWith(`${prefix}/`),
+  );
+}
+
+export function syncZendeskVisibility(
+  zE: ZendeskZE | undefined,
+  pathname: string | null | undefined,
+): "hidden" | "shown" | "noop" {
+  if (typeof zE !== "function") return "noop";
+  const hide = shouldHideZendeskLauncher(pathname);
+  try {
+    if (hide) {
+      zE("messenger", "close");
+      zE("messenger", "hide");
+      return "hidden";
+    }
+    zE("messenger", "show");
+    return "shown";
+  } catch {
+    return "noop";
+  }
+}
+
+export function openZendeskSupport(zE: ZendeskZE | undefined): boolean {
+  if (typeof zE !== "function") return false;
+  const docEl = typeof document !== "undefined" ? document.documentElement : null;
+  if (docEl) {
+    docEl.setAttribute("data-zendesk-open", "true");
+  }
+  try {
+    zE("messenger", "show");
+    zE("messenger", "open");
+    try {
+      zE("messenger:on", "close", () => {
+        if (typeof document !== "undefined") {
+          document.documentElement.removeAttribute("data-zendesk-open");
+          const currentPath =
+            typeof window !== "undefined" ? window.location.pathname : "";
+          if (shouldHideZendeskLauncher(currentPath)) {
+            try {
+              zE("messenger", "hide");
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      });
+    } catch {
+      /* listener registration optional */
+    }
+    return true;
+  } catch {
+    if (docEl) {
+      docEl.removeAttribute("data-zendesk-open");
+    }
+    return false;
+  }
+}
+
+export function resetZendeskSession(zE: ZendeskZE | undefined): void {
+  if (typeof zE !== "function") return;
+  for (const action of ["close", "logoutUser", "resetWidget"] as const) {
+    try {
+      zE("messenger", action);
+    } catch {
+      // Older or uninitialized widget instances may reject an individual call.
+    }
+  }
+}

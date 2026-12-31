@@ -8,6 +8,8 @@
   --foreground: #0a0a0a;
   --card: #ffffff;
   --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
   --muted: #f2f2f0;
   --muted-foreground: #666666;
   --border: #d5d5d2;
@@ -38,6 +40,8 @@
   --foreground: #fafafa;
   --card: #111111;
   --card-foreground: #fafafa;
+  --popover: #111111;
+  --popover-foreground: #fafafa;
   --muted: #1c1c1c;
   --muted-foreground: #a3a3a3;
   --border: #383838;
@@ -70,6 +74,8 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
@@ -110,6 +116,18 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Keep the floating Zendesk launcher from overlapping mobile Send/Stop on
+   full-viewport chat workspaces (/ai-chat, /prd-generator, /demo) even before
+   zE('messenger', 'hide') finishes executing. Users can still open support via
+   the "Bantuan" menu item, which sets data-zendesk-open="true". */
+html[data-hide-zendesk="true"]:not([data-zendesk-open="true"]) iframe#launcher,
+html[data-hide-zendesk="true"]:not([data-zendesk-open="true"]) [id^="ze-"] iframe[title*="Button" i],
+html[data-hide-zendesk="true"]:not([data-zendesk-open="true"]) iframe[title*="Messaging" i][style*="64px"],
+html[data-hide-zendesk="true"]:not([data-zendesk-open="true"]) [data-product="web_widget"] {
+  display: none !important;
+  pointer-events: none !important;
 }
 
 /* App shell lock — dashboard only, the landing page must still scroll.

@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ChevronRight,
   CreditCard,
+  LifeBuoy,
   LogOut,
   Monitor,
   Moon,
@@ -15,6 +16,10 @@ import {
 } from "lucide-react";
 import { CreditsMeter } from "./credits-meter";
 import { signOut } from "@/app/(auth)/login/actions";
+import { performClientSignOutCleanup } from "@/lib/client-session-cleanup";
+import { openZendeskSupport } from "@/lib/zendesk-theme";
+import { clearProjectsCache } from "@/components/dashboard/projects-list";
+import { clearRecentChatsCache } from "@/components/dashboard/recent-chats";
 import { cn } from "@/lib/utils";
 
 export type MobileUserPanelProps = {
@@ -110,6 +115,17 @@ export function MobileUserPanel({
                 icon={<CreditCard className="size-4" />}
                 label="Langganan"
               />
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openZendeskSupport(window.zE);
+                }}
+                className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-colors hover:bg-muted"
+              >
+                <LifeBuoy className="size-4" />
+                Bantuan
+              </button>
             </nav>
 
             {/* Theme switcher */}
@@ -142,7 +158,17 @@ export function MobileUserPanel({
 
           {/* Logout pinned to the bottom */}
           <div className="border-t border-sidebar-border p-3">
-            <form action={signOut}>
+            <form
+              action={signOut}
+              onSubmit={() => {
+                performClientSignOutCleanup({
+                  zE: window.zE,
+                  localStorage: window.localStorage,
+                  sessionStorage: window.sessionStorage,
+                  extraResetters: [clearProjectsCache, clearRecentChatsCache],
+                });
+              }}
+            >
               <button
                 type="submit"
                 className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/10"

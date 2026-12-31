@@ -51,6 +51,10 @@ function colorClass(color: string): string {
 // previously the skeleton blinked on every single page switch.
 let projectsCache: Project[] | null = null;
 
+export function clearProjectsCache(): void {
+  projectsCache = null;
+}
+
 export function ProjectsList({ initialProjects }: ProjectsListProps) {
   const pathname = usePathname();
   const router = useRouter();

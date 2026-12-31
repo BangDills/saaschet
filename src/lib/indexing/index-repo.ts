@@ -20,7 +20,7 @@ import {
 } from "@/lib/github/client";
 import { chunkFile, isIndexablePath, looksBinary } from "./chunk";
 import { embedBatch } from "./embed";
-import { getInstallationToken } from "@/lib/github/app-auth";
+import { resolveGitHubAuth } from "@/lib/github/app-client";
 
 const MAX_FILES = 2000;
 const MAX_CHUNKS = 8000;
@@ -269,33 +269,9 @@ export async function indexRepo(opts: {
  * ────────────────────────────────────────────────────────────────────── */
 
 /**
- * Mint an installation token for a repo without a user session.
- * Used by background paths (auto-index on connect, webhook push) where no
- * request-scoped user auth exists. Finds the installation by account owner.
- */
-async function systemTokenForRepo(repoFullName: string): Promise<string | null> {
-  const admin = createAdminClient();
-  const owner = repoFullName.split("/")[0];
-  const { data } = await admin
-    .from("github_installations")
-    .select("installation_id")
-    .eq("account_login", owner)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!data) return null;
-  try {
-    return await getInstallationToken(data.installation_id);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Kick off indexing for a repo ONLY if it isn't already indexed/indexing.
- * Silent by design — never throws, never blocks the caller. Used to
- * auto-index when a user connects a repo, so the index "just appears"
- * without any button or status UI.
+ * Kick off indexing for a repo ONLY if it isn't already indexed/indexing and
+ * the calling user owns a GitHub App installation covering the repo owner.
+ * Silent by design — never throws, never blocks the caller.
  */
 export function ensureRepoIndexed(opts: {
   userId: string;
@@ -316,13 +292,13 @@ export function ensureRepoIndexed(opts: {
       return;
     }
 
-    const token = await systemTokenForRepo(opts.repoFullName);
-    if (!token) return; // no installation covers this repo — skip quietly
+    const ghAuth = await resolveGitHubAuth(opts.userId, opts.repoFullName);
+    if (ghAuth.mode !== "app" || !ghAuth.token) return; // no matching user installation — skip quietly
 
     await indexRepo({
       userId: opts.userId,
       repoFullName: opts.repoFullName,
-      token,
+      token: ghAuth.token,
     }).catch(() => {
       /* status recorded as error on the row; nothing to surface */
     });
@@ -330,7 +306,8 @@ export function ensureRepoIndexed(opts: {
 }
 
 /**
- * Re-index every user's ready index for a repo after a push (webhook path).
+ * Re-index every user's ready index for a repo after a push (webhook path),
+ * resolving each installation token strictly from that user's own binding.
  * Incremental — only changed files are reprocessed via the compare API.
  */
 export async function reindexOnPush(repoFullName: string): Promise<void> {
@@ -343,14 +320,14 @@ export async function reindexOnPush(repoFullName: string): Promise<void> {
 
   if (!indexes || indexes.length === 0) return;
 
-  const token = await systemTokenForRepo(repoFullName);
-  if (!token) return;
-
   for (const ix of indexes) {
+    const ghAuth = await resolveGitHubAuth(ix.user_id, repoFullName);
+    if (ghAuth.mode !== "app" || !ghAuth.token) continue;
+
     await indexRepo({
       userId: ix.user_id,
       repoFullName,
-      token,
+      token: ghAuth.token,
     }).catch(() => {
       /* stale index remains usable; error recorded on the row */
     });

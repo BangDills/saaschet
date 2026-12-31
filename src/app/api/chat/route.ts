@@ -37,7 +37,7 @@ import { type AgentCompletionState } from "@/lib/agent/action-registry";
 import { generateFollowUps } from "@/lib/chat/turn/follow-ups";
 import { getDaytonaClient } from "@/lib/daytona/client";
 import { provisionSandbox, sandboxResourceHints } from "@/lib/daytona/provision";
-import { createSandboxTools, type SandboxContext } from "@/lib/daytona/sandbox-tools";
+import { createSandboxTools, validateRepoSlug, type SandboxContext } from "@/lib/daytona/sandbox-tools";
 import { parseTurnMode, gateWriteToolsForApproval } from "@/lib/chat/mode";
 import { createContext7Tools } from "@/lib/context7/tools";
 import type { Sandbox } from "@daytona/sdk";
@@ -219,7 +219,25 @@ export async function POST(req: Request) {
     body.model && knownModelIds.has(body.model) ? body.model : defaultModelId;
   const isRegeneration = body.trigger === "regenerate-message";
   const conversationId = body.conversationId;
-  const repoSlug = body.repo?.trim() || null;
+  const rawRepo = typeof body.repo === "string" ? body.repo.trim() : "";
+  let repoSlug: string | null = null;
+  if (rawRepo) {
+    const parsedRepo = parseRepoSlug(rawRepo);
+    if (!parsedRepo) {
+      return NextResponse.json(
+        { error: "Invalid repository reference. Expected 'owner/repo'." },
+        { status: 400 },
+      );
+    }
+    try {
+      repoSlug = validateRepoSlug(`${parsedRepo.owner}/${parsedRepo.name}`).normalized;
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid repository reference. Expected 'owner/repo'." },
+        { status: 400 },
+      );
+    }
+  }
   // Optional project folder. We only file the conversation under it on
   // creation (first send). Renaming/moving happens via PATCH [id].
   const projectIdRaw =
@@ -268,12 +286,6 @@ export async function POST(req: Request) {
   const ghAuth = await resolveGitHubAuth(userId, repoSlug ?? undefined);
   const githubToken: string | undefined = ghAuth.token ?? undefined;
 
-  // ── Auto-index: silently ensure a connected repo gets indexed ─────
-  // Fire-and-forget; the index "just appears" without any button or UI.
-  if (repoSlug) {
-    ensureRepoIndexed({ userId, repoFullName: repoSlug });
-  }
-
   // ── Semantic index status for this repo (enables search_codebase) ──
   let codebaseIndexed = false;
   if (wantsAgent && repoSlug) {
@@ -306,6 +318,13 @@ export async function POST(req: Request) {
       );
     }
     throw err;
+  }
+
+  // ── Auto-index: silently ensure a user-owned connected repo gets indexed ──
+  // Runs only after credit check passes and only when the caller's own GitHub
+  // App installation covers this repo owner.
+  if (repoSlug && ghAuth.mode === "app" && ghAuth.token) {
+    ensureRepoIndexed({ userId, repoFullName: repoSlug });
   }
 
   // ── Upsert conversation ──────────────────────────────────────────────

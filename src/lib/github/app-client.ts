@@ -14,6 +14,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getInstallationToken } from "./app-auth";
+import { pickInstallationForRepo } from "./install-ownership";
 
 export type ResolvedGitHubAuth = {
   /** Token to pass into client.ts helpers; null = unauthenticated. */
@@ -45,16 +46,10 @@ export async function resolveGitHubAuth(
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (!installations || installations.length === 0) {
+  const match = pickInstallationForRepo(installations ?? [], repoFullName);
+  if (!match) {
     return { token: null, mode: "none" };
   }
-
-  // With several installations (personal + org), prefer the one whose
-  // account owns the repo being worked on. Falls back to the newest.
-  const owner = repoFullName?.split("/")[0];
-  const match =
-    installations.find((i) => i.account_login === owner) ??
-    installations[0];
 
   const token = await getInstallationToken(match.installation_id);
   return {

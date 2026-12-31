@@ -9,6 +9,7 @@ import { ActivityTimeline } from "./activity/ActivityTimeline";
 import { PullRequestCard } from "./pull-request-card";
 import { extractPullRequest } from "./pull-request-summary";
 import { parseReasoningSegments } from "@/lib/chat/parse-reasoning";
+import { classifyMarkdownImageSrc } from "@/lib/safe-url";
 import { cn } from "@/lib/utils";
 import {
   Check,
@@ -273,9 +274,17 @@ function MessageBubbleImpl({
               <div className="flex flex-col gap-2 mt-1">
                 {parts.map((p, idx) => {
                   if (p.type === "file" && p.mediaType?.startsWith("image/")) {
+                    const imgCheck = classifyMarkdownImageSrc(p.url);
+                    if (imgCheck.kind !== "inline") return null;
                     return (
                       <div key={idx} className="max-w-xs overflow-hidden rounded-lg border border-border">
-                        <img src={p.url} alt={p.filename || "Uploaded image"} className="max-h-60 object-contain" />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={imgCheck.src}
+                          alt={p.filename || "Uploaded image"}
+                          referrerPolicy="no-referrer"
+                          className="max-h-60 object-contain"
+                        />
                       </div>
                     );
                   }

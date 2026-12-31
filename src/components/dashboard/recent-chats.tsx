@@ -23,6 +23,10 @@ type ConversationLite = {
 // Module-level cache so navigation never flashes an empty list.
 let chatsCache: ConversationLite[] | null = null;
 
+export function clearRecentChatsCache(): void {
+  chatsCache = null;
+}
+
 /**
  * The sidebar's last-N conversations — fills what used to be a large dead
  * zone between the nav and the projects section, and puts recent chats one

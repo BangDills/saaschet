@@ -90,21 +90,39 @@ ownership gate on `match_memories` gets the final word.
 
 ## Applying to a fresh database
 
-Paste each file into the SQL Editor in order, `0001` → `0027`. Note that the
-editor only shows the result of the **last** statement when you run several at
-once — run one file at a time.
+Paste each file into the SQL Editor in order, `0001` → `0030`, then
+`0032_security_lockdown.sql`. Note that the editor only shows the result of the
+**last** statement when you run several at once — run one file at a time.
+
+Migrations added after the renumbering:
+- `0027_reserve_credits.sql` — atomic credit reservation (`reserve_credits`, `settle_reserved_credits`).
+- `0028_github_app.sql` — `github_installations` & `github_installation_repos`.
+- `0029_drop_legacy_github_token.sql` — drops legacy GitHub OAuth token columns.
+- `0030_repo_indexing.sql` — `repo_indexes`, `code_chunks`, `match_code_chunks`.
+- `0031_payments.sql` — *(deferred / unapplied draft)* `payments`, `mark_payment_received`, `payment-proofs` bucket. Do **not** apply raw before reviewing payment security once a gateway provider is chosen.
+- `0032_security_lockdown.sql` — Phase 1 security lockdown (has **zero** dependency on `0031_payments.sql`; locks down `set_user_tier` to `'free'`, locks down credit & vector RPCs to `service_role`, drops `set_user_tier_by_admin`, stale `match_memories(vector(1024))` overload & `credit_usage_daily`, fixes `conversations` RLS composition, and pins `search_path` on `touch_updated_at`).
 
 Afterwards, verify the security-sensitive state:
 
 ```sql
--- match_memories must carry the ownership gate
-select case
-  when pg_get_functiondef(p.oid) ilike '%auth.uid()%' then 'gated (ok)'
-  else 'UNGATED — apply 0026'
-end as match_memories_status
+-- Server-only RPCs must execute for service_role only; set_user_tier is free-only
+select p.proname,
+       has_function_privilege('anon', p.oid, 'EXECUTE') as anon_exec,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth_exec,
+       has_function_privilege('service_role', p.oid, 'EXECUTE') as service_exec
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname = 'match_memories';
+where n.nspname = 'public'
+  and p.proname in (
+    'spend_credits', 'reserve_credits', 'settle_reserved_credits',
+    'match_memories', 'match_code_chunks', 'set_user_tier'
+  )
+order by p.proname;
+
+-- credit_usage_daily view and set_user_tier_by_admin RPC must NOT exist
+select
+  (select count(*) from pg_views where schemaname = 'public' and viewname = 'credit_usage_daily') as exposed_views,
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'set_user_tier_by_admin') as legacy_admin_rpcs;
 
 -- embedding column must match the app (384 dims, see src/lib/chat/jina-embeddings.ts)
 select format_type(atttypid, atttypmod) as embedding_type
@@ -118,4 +136,4 @@ where table_schema = 'public' and table_name = 'profiles'
   and column_name in ('openai_access_token', 'openai_refresh_token', 'openai_token_expires');
 ```
 
-Expected: `gated (ok)`, `vector(384)`, `0`.
+Expected: `anon_exec = false` on all 6 RPCs; `auth_exec = false` on the 5 server-only RPCs (`spend_credits`, `reserve_credits`, `settle_reserved_credits`, `match_memories`, `match_code_chunks`); `auth_exec = true` only on `set_user_tier` (free-only); `exposed_views = 0`, `legacy_admin_rpcs = 0`, `vector(384)`, `0`.
