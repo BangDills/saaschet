@@ -55,6 +55,9 @@ export const agentCapableModels = new Set([
   "accounts/fireworks/models/deepseek-v4-flash-0731",
   "accounts/fireworks/models/deepseek-v4-pro",
   "accounts/fireworks/models/qwen3p7-plus",
+  // DeepSeek via OpenAI-compatible coding gateways (tool calling supported)
+  "opencode/deepseek-v4.1-flash",
+  "commandcode/deepseek/deepseek-v4.1-flash",
 ]);
 
 /** Check if a model is suitable for agent mode (tool calling). */
@@ -80,13 +83,21 @@ export function isMultimodal(modelId: string): boolean {
 /* ─────────────────────────────────────────────────────────────────────────
  * Provider routing helpers.
  *
- * Fireworks is the only provider. Model IDs include the
+ * Fireworks is the default provider. Its model IDs include the
  * "accounts/fireworks/models/" path; resolveProvider detects them by it.
+ *
+ * OpenCode Go and Command Code are OpenAI-compatible (Chat Completions)
+ * gateways. Their catalog IDs carry an app-local prefix ("opencode/",
+ * "commandcode/") so routing is unambiguous; stripProviderPrefix removes it
+ * to get the upstream model ID. Only DeepSeek models are exposed from them.
  * ────────────────────────────────────────────────────────────────────── */
 
-type ProviderName = "fireworks";
+export type ProviderName = "fireworks" | "opencode" | "commandcode";
 
-const PROVIDER_PREFIXES: Record<string, ProviderName> = {};
+const PROVIDER_PREFIXES: Record<string, ProviderName> = {
+  "opencode/": "opencode",
+  "commandcode/": "commandcode",
+};
 
 /** Resolve which provider a model routes through. */
 export function resolveProvider(modelId: string): ProviderName {
@@ -105,13 +116,17 @@ export function stripProviderPrefix(modelId: string): string {
   return modelId;
 }
 
-/** Base URLs for each provider. */
+/** Base URLs for each provider (override with `<PROVIDER>_BASE_URL`). */
 export const PROVIDER_BASE_URLS: Record<ProviderName, string> = {
   fireworks: "https://api.fireworks.ai/inference/v1",
+  // OpenCode Go subscription API (OpenAI-compatible Chat Completions).
+  opencode: "https://opencode.ai/inference/go/v1",
+  // Command Code Provider API (requires Pro/Max/GOAT plan; Go has no API).
+  commandcode: "https://api.commandcode.ai/provider/v1",
 };
 
 /**
- * Per-model max output tokens, from Fireworks docs. A request whose
+ * Per-model max output tokens, from provider docs. A request whose
  * max_tokens exceeds the model's cap is rejected or clamped, so we cap
  * our requested maxOutputTokens to these values.
  */
@@ -124,6 +139,8 @@ export const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
   "accounts/fireworks/models/kimi-k3": 131072,
   "accounts/fireworks/models/minimax-m3": 64000,
   "accounts/fireworks/models/qwen3p7-plus": 4000,
+  "opencode/deepseek-v4.1-flash": 131072,
+  "commandcode/deepseek/deepseek-v4.1-flash": 131072,
 };
 
 /** Max output tokens for a model, clamped to the model's documented cap. */
@@ -139,7 +156,34 @@ export function maxOutputFor(
 /** Environment variable names for each provider's API key. */
 export const PROVIDER_ENV_KEYS: Record<ProviderName, string> = {
   fireworks: "FIREWORKS_API_KEY",
+  opencode: "OPENCODE_API_KEY",
+  commandcode: "COMMANDCODE_API_KEY",
 };
+
+/** User-Agent sent to gateways that require clients to identify themselves. */
+export const APP_USER_AGENT = "celiuz/1.0";
+
+/**
+ * Extra request headers per provider. Both gateways require a stable session
+ * id per conversation (OpenCode Go: `x-opencode-session`; Command Code:
+ * `CommandCode-Session-Id`, else 400 `session_id_required`).
+ */
+export function providerHeaders(
+  provider: ProviderName,
+  sessionId: string,
+): Record<string, string> | undefined {
+  switch (provider) {
+    case "opencode":
+      return { "User-Agent": APP_USER_AGENT, "x-opencode-session": sessionId };
+    case "commandcode":
+      return {
+        "User-Agent": APP_USER_AGENT,
+        "CommandCode-Session-Id": sessionId,
+      };
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Curated default model catalog for Fireworks AI.
@@ -219,6 +263,24 @@ export const defaultModels: ModelInfo[] = [
     agentCapable: true,
     multimodal: true,
     provider: "fireworks",
+  },
+  // ── OpenCode Go (DeepSeek only; shown only when OPENCODE_API_KEY is set) ──
+  {
+    id: "opencode/deepseek-v4.1-flash",
+    label: "DeepSeek V4.1 Flash · OpenCode",
+    vendor: "DeepSeek",
+    tag: "OpenCode Go",
+    agentCapable: true,
+    provider: "opencode",
+  },
+  // ── Command Code (DeepSeek only; shown only when COMMANDCODE_API_KEY is set) ──
+  {
+    id: "commandcode/deepseek/deepseek-v4.1-flash",
+    label: "DeepSeek V4.1 Flash · Command Code",
+    vendor: "DeepSeek",
+    tag: "Command Code",
+    agentCapable: true,
+    provider: "commandcode",
   },
 ];
 

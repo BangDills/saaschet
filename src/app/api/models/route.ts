@@ -4,6 +4,7 @@ import {
   vendorOrder,
   isAgentCapable,
   isMultimodal,
+  PROVIDER_ENV_KEYS,
 } from "@/lib/chat/models";
 import type { ModelInfo } from "@/lib/chat/types";
 
@@ -64,6 +65,25 @@ function prettyLabel(id: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** True when the model's provider has an API key configured on the server. */
+function isConfigured(m: ModelInfo): boolean {
+  return !!process.env[PROVIDER_ENV_KEYS[m.provider ?? "fireworks"]];
+}
+
+/**
+ * Static catalog limited to configured providers. Gateway providers
+ * (OpenCode Go, Command Code) expose a fixed DeepSeek-only list, so their
+ * entries come from defaultModels rather than a live /models fetch.
+ */
+function configuredStatic(): ModelInfo[] {
+  const configured = defaultModels.filter(isConfigured);
+  // Never return an empty selector: if nothing is configured, show the
+  // Fireworks catalog so /api/chat can surface the missing-key error.
+  return configured.length > 0
+    ? configured
+    : defaultModels.filter((m) => (m.provider ?? "fireworks") === "fireworks");
+}
+
 /** Sort: known vendors first (by vendorOrder), then alphabetical. */
 function sortByVendor(a: ModelInfo, b: ModelInfo): number {
   const ai = vendorOrder.indexOf(a.vendor as (typeof vendorOrder)[number]);
@@ -92,7 +112,7 @@ export async function GET() {
   // No key configured → return curated list.
   if (!apiKey) {
     return NextResponse.json({
-      models: [...defaultModels].sort(sortByVendor),
+      models: configuredStatic().sort(sortByVendor),
       source: "fallback",
     });
   }
@@ -105,7 +125,7 @@ export async function GET() {
 
     if (!res.ok) {
       return NextResponse.json({
-        models: [...defaultModels].sort(sortByVendor),
+        models: configuredStatic().sort(sortByVendor),
         source: "fallback",
         warning: `Upstream returned ${res.status}`,
       });
@@ -147,8 +167,11 @@ export async function GET() {
       ...fireworksModelsStatic.filter((m) => !liveIds.has(m.id)),
     ];
 
-    // Merge: Fireworks models first (default order).
-    const merged = [...finalFireworks];
+    // Merge: Fireworks models plus configured DeepSeek gateway models.
+    const gatewayModels = defaultModels.filter(
+      (m) => m.provider !== undefined && m.provider !== "fireworks" && isConfigured(m),
+    );
+    const merged = [...finalFireworks, ...gatewayModels];
 
     return NextResponse.json({
       models: merged.sort(sortByVendor),
@@ -156,7 +179,7 @@ export async function GET() {
     });
   } catch {
     return NextResponse.json({
-      models: [...defaultModels].sort(sortByVendor),
+      models: configuredStatic().sort(sortByVendor),
       source: "fallback",
       warning: "Failed to reach Fireworks API",
     });

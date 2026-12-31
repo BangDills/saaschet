@@ -178,7 +178,8 @@ export function HistoryTable({ rows }: { rows: HistoryRow[] }) {
                       {row.modelId
                         ? row.modelId
                             .replace(/^accounts\/fireworks\/models\//, "")
-                            .replace(/^(anthropic-|openai-|deepseek-)/, "")
+                            .replace(/^(opencode|commandcode)\//, "")
+                            .replace(/^(anthropic-|openai-|deepseek-|deepseek\/)/, "")
                         : "—"}
                     </td>
                     <td className="px-4 py-3 text-center tabular-nums text-muted-foreground">

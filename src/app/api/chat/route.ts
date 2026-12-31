@@ -16,6 +16,7 @@ import {
   stripProviderPrefix,
   PROVIDER_BASE_URLS,
   PROVIDER_ENV_KEYS,
+  providerHeaders,
   isAgentCapable,
   maxOutputFor,
 } from "@/lib/chat/models";
@@ -737,21 +738,21 @@ You are in PLAN mode. You only have read tools — no write, edit, delete, sandb
   // Route to the correct provider based on model id.
   const providerName = resolveProvider(modelId);
 
-  // Use the server-side env key for the provider (Fireworks).
-  const envKey = PROVIDER_ENV_KEYS[providerName];
-  const resolvedKey = process.env[envKey];
-
-  if (!resolvedKey) {
-    return NextResponse.json(
-      { error: `${envKey} is not set. Add it to your environment variables.` },
-      { status: 500 },
-    );
-  }
-
   function canUseModel(candidateModelId: string): boolean {
     const candidateProvider = resolveProvider(candidateModelId);
     const envKey = PROVIDER_ENV_KEYS[candidateProvider];
     return !!process.env[envKey];
+  }
+
+  // The selected model's provider key may be unset (e.g. a gateway that is
+  // not configured in this deployment). The fallback chain below skips
+  // unusable models, so only fail when no provider is configured at all.
+  if (!canUseModel(modelId) && !defaultModels.some((m) => canUseModel(m.id))) {
+    const envKey = PROVIDER_ENV_KEYS[providerName];
+    return NextResponse.json(
+      { error: `${envKey} is not set. Add it to your environment variables.` },
+      { status: 500 },
+    );
   }
 
   /**
@@ -791,6 +792,8 @@ You are in PLAN mode. You only have read tools — no write, edit, delete, sandb
     const candidateOpenAI = createOpenAI({
       baseURL: candidateBaseURL,
       apiKey: candidateKey,
+      // OpenCode Go / Command Code require a stable per-conversation session id.
+      headers: providerHeaders(candidateProvider, conversationId),
     });
 
     return {
