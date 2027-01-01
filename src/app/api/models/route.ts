@@ -94,67 +94,54 @@ function sortByVendor(a: ModelInfo, b: ModelInfo): number {
   return a.label.localeCompare(b.label);
 }
 
-export async function GET() {
-  const apiKey = process.env.FIREWORKS_API_KEY;
+const OPENROUTER_BASE_URL =
+  process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
 
-  // Only these Fireworks model IDs are shown in the selector.
-  const ALLOWED_FIREWORKS_MODELS = new Set([
-    "accounts/fireworks/models/glm-5p2",
-    "accounts/fireworks/models/kimi-k2p7-code",
-    "accounts/fireworks/models/kimi-k3",
-    "accounts/fireworks/models/minimax-m3",
-    "accounts/fireworks/models/deepseek-v4-flash",
-    "accounts/fireworks/models/deepseek-v4-flash-0731",
-    "accounts/fireworks/models/deepseek-v4-pro",
-    "accounts/fireworks/models/qwen3p7-plus",
-  ]);
+const ALLOWED_FIREWORKS_MODELS = new Set([
+  "accounts/fireworks/models/glm-5p2",
+  "accounts/fireworks/models/kimi-k2p7-code",
+  "accounts/fireworks/models/kimi-k3",
+  "accounts/fireworks/models/minimax-m3",
+  "accounts/fireworks/models/deepseek-v4-flash",
+  "accounts/fireworks/models/deepseek-v4-flash-0731",
+  "accounts/fireworks/models/deepseek-v4-pro",
+  "accounts/fireworks/models/qwen3p7-plus",
+]);
 
-  // No key configured → return curated list.
-  if (!apiKey) {
-    return NextResponse.json({
-      models: configuredStatic().sort(sortByVendor),
-      source: "fallback",
-    });
-  }
+type OpenRouterModelEntry = {
+  id: string;
+  name?: string;
+};
+
+async function fetchFireworksModels(apiKey: string): Promise<{
+  models: ModelInfo[];
+  live: boolean;
+}> {
+  const fireworksStatic = defaultModels.filter(
+    (m) => (m.provider ?? "fireworks") === "fireworks",
+  );
+  const staticById = new Map(fireworksStatic.map((m) => [m.id, m]));
 
   try {
     const res = await fetch(`${FIREWORKS_BASE_URL}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
       next: { revalidate: 3600 },
     });
-
-    if (!res.ok) {
-      return NextResponse.json({
-        models: configuredStatic().sort(sortByVendor),
-        source: "fallback",
-        warning: `Upstream returned ${res.status}`,
-      });
-    }
+    if (!res.ok) return { models: fireworksStatic, live: false };
 
     const json = (await res.json()) as DOModelListResponse;
     const items = json.data ?? [];
-
-    const fireworksModelsStatic = defaultModels.filter(
-      (m) => m.provider === "fireworks",
-    );
-    // Lookup by id so live models inherit the curated label/tag/capabilities
-    // from defaultModels (prettyLabel mangles Fireworks ids like "Glm 5p2").
-    const staticById = new Map(fireworksModelsStatic.map((m) => [m.id, m]));
-
-    // Filter to ONLY whitelisted chat models.
     const live: ModelInfo[] = items
       .filter(
-        (m) =>
-          ALLOWED_FIREWORKS_MODELS.has(m.id) && m.supports_chat !== false,
+        (m) => ALLOWED_FIREWORKS_MODELS.has(m.id) && m.supports_chat !== false,
       )
       .map((m) => {
         const known = staticById.get(m.id);
-        const vendor = vendorFromId(m.id);
         return {
           id: m.id,
           label: known?.label ?? prettyLabel(m.id),
           tag: known?.tag,
-          vendor,
+          vendor: vendorFromId(m.id),
           agentCapable: known?.agentCapable ?? isAgentCapable(m.id),
           multimodal: known?.multimodal ?? isMultimodal(m.id),
           provider: "fireworks",
@@ -162,26 +149,86 @@ export async function GET() {
       });
 
     const liveIds = new Set(live.map((m) => m.id));
-    const finalFireworks = [
-      ...live,
-      ...fireworksModelsStatic.filter((m) => !liveIds.has(m.id)),
-    ];
-
-    // Merge: Fireworks models plus configured DeepSeek gateway models.
-    const gatewayModels = defaultModels.filter(
-      (m) => m.provider !== undefined && m.provider !== "fireworks" && isConfigured(m),
-    );
-    const merged = [...finalFireworks, ...gatewayModels];
-
-    return NextResponse.json({
-      models: merged.sort(sortByVendor),
-      source: "live",
-    });
+    return {
+      models: [...live, ...fireworksStatic.filter((m) => !liveIds.has(m.id))],
+      live: true,
+    };
   } catch {
+    return { models: fireworksStatic, live: false };
+  }
+}
+
+async function fetchOpenRouterFreeModels(apiKey: string): Promise<{
+  models: ModelInfo[];
+  live: boolean;
+}> {
+  const autoRouter = defaultModels.find(
+    (m) => m.id === "openrouter/openrouter/free",
+  );
+  const fallback = defaultModels.filter((m) => m.provider === "openrouter");
+
+  try {
+    const res = await fetch(`${OPENROUTER_BASE_URL}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) return { models: fallback, live: false };
+
+    const json = (await res.json()) as { data?: OpenRouterModelEntry[] };
+    const items = json.data ?? [];
+
+    const liveDeepSeek: ModelInfo[] = items
+      .filter(
+        (m) => m.id.startsWith("deepseek/") && m.id.endsWith(":free"),
+      )
+      .map((m) => {
+        const cleanName = (m.name ?? m.id)
+          .replace(/^DeepSeek:\s*/i, "")
+          .replace(/\s*\(free\)$/i, "")
+          .trim();
+        return {
+          id: `openrouter/${m.id}`,
+          label: `${cleanName} · OpenRouter`,
+          vendor: "DeepSeek",
+          tag: "OpenRouter Free",
+          agentCapable: true,
+          free: true,
+          provider: "openrouter",
+        } satisfies ModelInfo;
+      });
+
+    return {
+      models: autoRouter ? [autoRouter, ...liveDeepSeek] : liveDeepSeek,
+      live: true,
+    };
+  } catch {
+    return { models: fallback, live: false };
+  }
+}
+
+export async function GET() {
+  const fireworksKey = process.env.FIREWORKS_API_KEY;
+  const openrouterKey = process.env.OPENROUTER_API_KEY;
+
+  if (!fireworksKey && !openrouterKey) {
     return NextResponse.json({
       models: configuredStatic().sort(sortByVendor),
       source: "fallback",
-      warning: "Failed to reach Fireworks API",
     });
   }
+
+  const [fw, or] = await Promise.all([
+    fireworksKey ? fetchFireworksModels(fireworksKey) : Promise.resolve(null),
+    openrouterKey
+      ? fetchOpenRouterFreeModels(openrouterKey)
+      : Promise.resolve(null),
+  ]);
+
+  const merged = [...(fw?.models ?? []), ...(or?.models ?? [])];
+  const anyLive = Boolean(fw?.live || or?.live);
+
+  return NextResponse.json({
+    models: (merged.length > 0 ? merged : configuredStatic()).sort(sortByVendor),
+    source: anyLive ? "live" : "fallback",
+  });
 }

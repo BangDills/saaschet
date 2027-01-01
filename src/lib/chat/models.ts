@@ -55,14 +55,27 @@ export const agentCapableModels = new Set([
   "accounts/fireworks/models/deepseek-v4-flash-0731",
   "accounts/fireworks/models/deepseek-v4-pro",
   "accounts/fireworks/models/qwen3p7-plus",
-  // DeepSeek via OpenRouter free tier (tool calling supported)
-  "openrouter/deepseek/deepseek-v4.1-flash-1214:free",
-  "openrouter/deepseek/deepseek-v4.1-flash-1017:free",
+  // OpenRouter free tier (auto-router + any live DeepSeek :free model)
+  "openrouter/openrouter/free",
+  "openrouter/deepseek/deepseek-chat:free",
 ]);
 
 /** Check if a model is suitable for agent mode (tool calling). */
 export function isAgentCapable(modelId: string): boolean {
-  return agentCapableModels.has(modelId);
+  if (agentCapableModels.has(modelId)) return true;
+  return isAllowedOpenRouterModel(modelId);
+}
+
+/**
+ * Dynamic allowlist check for OpenRouter models so live `:free` DeepSeek
+ * models discovered by `/api/models` are accepted by `/api/chat` even when
+ * OpenRouter rotates its `:free` slugs.
+ */
+export function isAllowedOpenRouterModel(modelId: string): boolean {
+  if (modelId === "openrouter/openrouter/free") return true;
+  return (
+    modelId.startsWith("openrouter/deepseek/") && modelId.endsWith(":free")
+  );
 }
 
 /**
@@ -136,8 +149,8 @@ export const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
   "accounts/fireworks/models/kimi-k3": 131072,
   "accounts/fireworks/models/minimax-m3": 64000,
   "accounts/fireworks/models/qwen3p7-plus": 4000,
-  "openrouter/deepseek/deepseek-v4.1-flash-1214:free": 131072,
-  "openrouter/deepseek/deepseek-v4.1-flash-1017:free": 131072,
+  "openrouter/openrouter/free": 32768,
+  "openrouter/deepseek/deepseek-chat:free": 32768,
 };
 
 /** Max output tokens for a model, clamped to the model's documented cap. */
@@ -249,19 +262,19 @@ export const defaultModels: ModelInfo[] = [
     multimodal: true,
     provider: "fireworks",
   },
-  // ── OpenRouter (DeepSeek :free only; shown only when OPENROUTER_API_KEY is set) ──
+  // ── OpenRouter (Free tier; shown only when OPENROUTER_API_KEY is set) ──
   {
-    id: "openrouter/deepseek/deepseek-v4.1-flash-1214:free",
-    label: "DeepSeek V4.1 Flash 1214 · OpenRouter",
+    id: "openrouter/openrouter/free",
+    label: "OpenRouter Free · Auto",
     vendor: "DeepSeek",
-    tag: "OpenRouter Free",
+    tag: "Free Auto-Router",
     agentCapable: true,
     free: true,
     provider: "openrouter",
   },
   {
-    id: "openrouter/deepseek/deepseek-v4.1-flash-1017:free",
-    label: "DeepSeek V4.1 Flash 1017 · OpenRouter",
+    id: "openrouter/deepseek/deepseek-chat:free",
+    label: "DeepSeek V3 · OpenRouter",
     vendor: "DeepSeek",
     tag: "OpenRouter Free",
     agentCapable: true,

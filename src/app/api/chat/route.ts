@@ -18,6 +18,7 @@ import {
   PROVIDER_ENV_KEYS,
   providerHeaders,
   isAgentCapable,
+  isAllowedOpenRouterModel,
   maxOutputFor,
 } from "@/lib/chat/models";
 import { searchWeb, formatSearchResults } from "@/lib/chat/web-search";
@@ -217,7 +218,10 @@ export async function POST(req: Request) {
   // default model in that case.
   const knownModelIds = new Set(defaultModels.map((m) => m.id));
   const modelId =
-    body.model && knownModelIds.has(body.model) ? body.model : defaultModelId;
+    body.model &&
+    (knownModelIds.has(body.model) || isAllowedOpenRouterModel(body.model))
+      ? body.model
+      : defaultModelId;
   const isRegeneration = body.trigger === "regenerate-message";
   const conversationId = body.conversationId;
   const rawRepo = typeof body.repo === "string" ? body.repo.trim() : "";
