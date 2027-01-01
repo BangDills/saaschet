@@ -792,8 +792,7 @@ You are in PLAN mode. You only have read tools — no write, edit, delete, sandb
     const candidateOpenAI = createOpenAI({
       baseURL: candidateBaseURL,
       apiKey: candidateKey,
-      // OpenCode Go / Command Code require a stable per-conversation session id.
-      headers: providerHeaders(candidateProvider, conversationId),
+      headers: providerHeaders(candidateProvider),
     });
 
     return {

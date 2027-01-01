@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  APP_USER_AGENT,
   defaultModels,
   isAgentCapable,
   maxOutputFor,
@@ -13,10 +12,13 @@ import {
 
 // 1. Provider resolution
 assert.equal(resolveProvider("accounts/fireworks/models/glm-5p2"), "fireworks");
-assert.equal(resolveProvider("opencode/deepseek-v4.1-flash"), "opencode");
 assert.equal(
-  resolveProvider("commandcode/deepseek/deepseek-v4.1-flash"),
-  "commandcode",
+  resolveProvider("openrouter/deepseek/deepseek-v4.1-flash-1214:free"),
+  "openrouter",
+);
+assert.equal(
+  resolveProvider("openrouter/deepseek/deepseek-v4.1-flash-1017:free"),
+  "openrouter",
 );
 
 // 2. Prefix stripping
@@ -25,41 +27,35 @@ assert.equal(
   "accounts/fireworks/models/deepseek-v4-flash",
 );
 assert.equal(
-  stripProviderPrefix("opencode/deepseek-v4.1-flash"),
-  "deepseek-v4.1-flash",
+  stripProviderPrefix("openrouter/deepseek/deepseek-v4.1-flash-1214:free"),
+  "deepseek/deepseek-v4.1-flash-1214:free",
 );
 assert.equal(
-  stripProviderPrefix("commandcode/deepseek/deepseek-v4.1-flash"),
-  "deepseek/deepseek-v4.1-flash",
+  stripProviderPrefix("openrouter/deepseek/deepseek-v4.1-flash-1017:free"),
+  "deepseek/deepseek-v4.1-flash-1017:free",
 );
 
 // 3. Env keys and base URLs
-assert.equal(PROVIDER_ENV_KEYS.opencode, "OPENCODE_API_KEY");
-assert.equal(PROVIDER_ENV_KEYS.commandcode, "COMMANDCODE_API_KEY");
-assert.equal(PROVIDER_BASE_URLS.opencode, "https://opencode.ai/inference/go/v1");
-assert.equal(
-  PROVIDER_BASE_URLS.commandcode,
-  "https://api.commandcode.ai/provider/v1",
-);
+assert.equal(PROVIDER_ENV_KEYS.openrouter, "OPENROUTER_API_KEY");
+assert.equal(PROVIDER_BASE_URLS.openrouter, "https://openrouter.ai/api/v1");
 
-// 4. Per-conversation gateway headers
-assert.equal(providerHeaders("fireworks", "conv-123"), undefined);
-assert.deepEqual(providerHeaders("opencode", "conv-123"), {
-  "User-Agent": APP_USER_AGENT,
-  "x-opencode-session": "conv-123",
-});
-assert.deepEqual(providerHeaders("commandcode", "conv-123"), {
-  "User-Agent": APP_USER_AGENT,
-  "CommandCode-Session-Id": "conv-123",
-});
+// 4. OpenRouter attribution headers
+assert.equal(providerHeaders("fireworks"), undefined);
+const orHeaders = providerHeaders("openrouter");
+assert.ok(orHeaders);
+assert.equal(orHeaders["X-OpenRouter-Title"], "Celiuz AI");
+assert.equal(orHeaders["X-Title"], "Celiuz AI");
+assert.ok(orHeaders["HTTP-Referer"]);
 
-// 5. Gateway catalog policy: OpenCode & Command Code only expose DeepSeek models
-const gatewayModels = defaultModels.filter(
-  (m) => m.provider === "opencode" || m.provider === "commandcode",
+// 5. Gateway catalog policy: OpenRouter only exposes DeepSeek :free models
+const openrouterModels = defaultModels.filter(
+  (m) => m.provider === "openrouter",
 );
-assert.equal(gatewayModels.length, 2);
-for (const model of gatewayModels) {
+assert.equal(openrouterModels.length, 2);
+for (const model of openrouterModels) {
   assert.equal(model.vendor, "DeepSeek");
+  assert.equal(model.free, true);
+  assert.ok(model.id.endsWith(":free"));
   assert.equal(isAgentCapable(model.id), true);
   assert.ok(maxOutputFor(model.id, 131072) <= 131072);
 }

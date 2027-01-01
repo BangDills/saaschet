@@ -71,7 +71,7 @@ export type ModelInfo = {
   /** True when this model reliably supports tool calling for Agent Mode. */
   agentCapable?: boolean;
   /** Which backend routes this model. Defaults to "fireworks". */
-  provider?: "fireworks" | "opencode" | "commandcode";
+  provider?: "fireworks" | "openrouter";
   /** True when this model is free to use. */
   free?: boolean;
   /** True when this model supports multimodal/vision input. */
